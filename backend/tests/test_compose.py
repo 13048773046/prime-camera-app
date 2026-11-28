@@ -119,3 +119,27 @@ def test_ai_camera_v2_multipart():
     body = resp.json()
     assert body["code"] == 0
     assert body["data"]["PicWithPredictAreaLine"]
+
+
+def test_doka_v2_object_returns_zoom_ratio_and_crop():
+    img = Image.new("RGB", (900, 1200), color=(210, 215, 205))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=70)
+    files = {"file": ("frame.jpg", buf.getvalue(), "image/jpeg")}
+    data = {
+        "shoot_type": "still",
+        "direction": "still",
+        "comp_scene": "still",
+        "subject_box": "[0.32,0.26,0.30,0.34]",
+        "subject_kind": "object",
+        "zoom": "1.0",
+        "aspect": "3:4",
+    }
+    resp = client.post("/ai_camera/v2", files=files, data=data)
+    assert resp.status_code == 200
+    d = resp.json()["data"]
+    # Doka 客户端把 ExifFocalLength 直接当变焦倍率钳制，不能再发 26/42 这类毫米值。
+    zoom = float(d["ExifFocalLength"])
+    assert 1.0 <= zoom <= 5.0
+    rect = d["SubAreaRectNorm"]
+    assert rect["W"] > 0 and rect["H"] > 0

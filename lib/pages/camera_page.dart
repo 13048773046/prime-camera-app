@@ -789,18 +789,33 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       10.0,
     );
 
+    final now = DateTime.now();
+    final last = _lastAutoZoomAt;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 3200)) {
+      return;
+    }
+
+    final minZoom = _ultraWideAvailable ? 0.5 : 1.0;
+    // 焦段到顶还不能满足构图时，才让用户真的走位；这不是测距，
+    // 和 Doka 一样只根据“主体是否还太小/太满”给前后移动方向。
+    if (ratio > 1.35 && currentZoom >= 9.7) {
+      _lastAutoZoomAt = now;
+      _showPrompt('再往前走一点', '镜头已经到最长焦，靠近主体', 2200);
+      return;
+    }
+    if (ratio < 0.72 && currentZoom <= minZoom + 0.05) {
+      _lastAutoZoomAt = now;
+      _showPrompt('再往后退一点', '镜头已经到最广角，主体太满', 2200);
+      return;
+    }
+
     // 只有明显偏小/偏大才动；0.72–1.35 的误差留在原地，靠走位解决。
     if (ratio > 1.35 && desired > currentZoom + 0.15) {
       // 继续拉近。
     } else if (ratio < 0.72 && desired < currentZoom - 0.10) {
       // 退一点，给主体留出环境。
     } else {
-      return;
-    }
-    final now = DateTime.now();
-    final last = _lastAutoZoomAt;
-    if (last != null &&
-        now.difference(last) < const Duration(milliseconds: 3200)) {
       return;
     }
     _lastAutoZoomAt = now;

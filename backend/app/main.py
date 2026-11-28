@@ -242,7 +242,7 @@ async def scan(
         filters.append(CameraFilterModel(FilterName="原片", Reason="先保留真实颜色"))
 
     data = ScanData(
-        ExifFocalLength=str(int(round(plan["recommended_zoom"] * 26))),
+        ExifFocalLength=f"{plan['recommended_zoom']:.2f}",
         BodyRange=plan["body_range"],
         PredictSubAreaPicURL=clean_url,
         PicWithPredictAreaLine=annotated_url,
