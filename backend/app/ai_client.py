@@ -151,7 +151,7 @@ async def persona_line(payload: dict[str, Any], settings: Settings) -> tuple[str
                 ),
             },
         ],
-        max_tokens=120,
+        max_tokens=2048,
     )
     if not content:
         return fallback, "local"

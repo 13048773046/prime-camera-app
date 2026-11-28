@@ -12,11 +12,11 @@ class Settings(BaseModel):
 
     ai_api_base: str = Field(default="https://api.deepseek.com")
     ai_api_key: str = Field(default="")
-    ai_model: str = Field(default="deepseek-chat")
-    ai_timeout_seconds: float = 12.0
-    ai_max_tokens: int = 800
+    ai_model: str = Field(default="deepseek-v4-pro")
+    ai_timeout_seconds: float = 120.0
+    ai_max_tokens: int = 8192
     ai_temperature: float = 0.2
-    ai_reasoning_effort: str = ""
+    ai_reasoning_effort: str = "max"
 
     free_geometry_unlimited: bool = True
     deep_analysis_daily_limit: int = 3
@@ -35,11 +35,11 @@ def get_settings() -> Settings:
         debug=environ.get("PRIME_DEBUG", "0") == "1",
         ai_api_base=environ.get("AI_API_BASE", "https://api.deepseek.com").rstrip("/"),
         ai_api_key=environ.get("AI_API_KEY", "").strip(),
-        ai_model=environ.get("AI_MODEL", "deepseek-chat"),
-        ai_timeout_seconds=float(environ.get("AI_TIMEOUT_SECONDS", "12.0")),
-        ai_max_tokens=int(environ.get("AI_MAX_TOKENS", "800")),
+        ai_model=environ.get("AI_MODEL", "deepseek-v4-pro"),
+        ai_timeout_seconds=float(environ.get("AI_TIMEOUT_SECONDS", "120.0")),
+        ai_max_tokens=int(environ.get("AI_MAX_TOKENS", "8192")),
         ai_temperature=float(environ.get("AI_TEMPERATURE", "0.2")),
-        ai_reasoning_effort=environ.get("AI_REASONING_EFFORT", ""),
+        ai_reasoning_effort=environ.get("AI_REASONING_EFFORT", "max"),
         deep_analysis_daily_limit=int(environ.get("DEEP_ANALYSIS_DAILY_LIMIT", "3")),
         dedup_window_seconds=int(environ.get("COMPOSE_DEDUP_SECONDS", "3")),
         max_image_bytes=int(environ.get("MAX_IMAGE_BYTES", str(8 * 1024 * 1024))),

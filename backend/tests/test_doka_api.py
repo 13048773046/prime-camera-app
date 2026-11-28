@@ -79,3 +79,45 @@ def test_redeem_and_config():
 
     assert client.post("/app/config_doka").json()["data"]["globalEnabled"] is True
     assert client.post("/app/version_doka_android").json()["code"] == 0
+
+
+def test_admin_account_password_change():
+    data = _login("13900004444")
+
+    login = client.post(
+        "/admin/api/login",
+        json={"username": store.ADMIN_USER, "password": store.ADMIN_PASSWORD},
+    ).json()
+    assert login["code"] == 0
+    token = login["data"]["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    wrong = client.put(
+        "/admin/api/account",
+        headers=headers,
+        json={"current_password": "wrong-pass", "new_password": "NewPass#2026"},
+    ).json()
+    assert wrong["code"] == 1
+
+    changed = client.put(
+        "/admin/api/account",
+        headers=headers,
+        json={"current_password": store.ADMIN_PASSWORD, "username": "prime-owner", "new_password": "NewPass#2026"},
+    ).json()
+    assert changed["code"] == 0
+    assert changed["data"]["username"] == "prime-owner"
+
+    # 改密后旧 token 立即失效。
+    assert client.get("/admin/api/overview", headers=headers).status_code == 401
+
+    old_login = client.post(
+        "/admin/api/login",
+        json={"username": store.ADMIN_USER, "password": store.ADMIN_PASSWORD},
+    ).json()
+    assert old_login["code"] == 1
+    new_login = client.post(
+        "/admin/api/login",
+        json={"username": "prime-owner", "password": "NewPass#2026"},
+    ).json()
+    assert new_login["code"] == 0
+    assert new_login["data"]["name"] == "prime-owner"

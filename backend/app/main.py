@@ -96,6 +96,8 @@ async def health() -> HealthResponse:
         service=settings.app_name,
         ai_configured=bool(settings.ai_api_key),
         version=store.get_setting("app_version", "0.4.5"),
+        ai_model=settings.ai_model,
+        ai_reasoning_effort=settings.ai_reasoning_effort,
     )
 
 

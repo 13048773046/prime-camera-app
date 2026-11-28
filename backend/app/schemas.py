@@ -42,6 +42,8 @@ class HealthResponse(BaseModel):
     service: str
     ai_configured: bool
     version: str = "0.1.0"
+    ai_model: str = ""
+    ai_reasoning_effort: str = ""
 
 
 class SubAreaRectModel(BaseModel):

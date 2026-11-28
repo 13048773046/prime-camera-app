@@ -2,152 +2,215 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PRIME 管理台 · uosar.yosar.cloud</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08090a">
+<title>PRIME 管理台</title>
 <meta name="robots" content="noindex,nofollow">
 <link rel="icon" href="/assets/icon.png">
-<link rel="stylesheet" href="/admin/admin.css">
+<link rel="stylesheet" href="/admin/admin.css?v=20261129">
 </head>
 <body>
-<div class="login-view" id="loginView">
-  <div class="login-card">
-    <div class="login-brand"><span class="brand-mark">P</span><div><b>PRIME</b><small>ADMIN CONSOLE</small></div></div>
-    <h1>管理台</h1>
-    <p>uosar.yosar.cloud · 项目管理员 <strong>玉玲</strong></p>
-    <label>管理员账号<input id="loginUser" value="玉玲" autocomplete="username"></label>
-    <label>密码<input id="loginPass" type="password" placeholder="部署时通过 PRIME_ADMIN_PASSWORD 设置" autocomplete="current-password"></label>
-    <button class="btn primary wide" id="loginBtn">登录管理台</button>
-    <div class="login-hint" id="loginHint"></div>
-    <div class="login-foot">默认账号 玉玲 · 默认密码见交付说明；上线前必须改环境变量。</div>
+<div class="login-shell" id="loginView">
+  <div class="login-wrap">
+    <div class="login-brand">
+      <span class="brand-mark">P</span>
+      <div><b>PRIME</b><small>ADMIN CONSOLE</small></div>
+    </div>
+    <div class="login-copy">
+      <span class="eyebrow">定焦 PRIME · 运营后台</span>
+      <h1>管理台</h1>
+      <p>用户、订单、兑换码和 AI 人格，一台手机就能管完。</p>
+    </div>
+    <form class="login-card" id="loginForm" autocomplete="on">
+      <label class="field"><span>管理员账号</span><input id="loginUser" autocomplete="username" placeholder="输入管理员账号" required></label>
+      <label class="field"><span>密码</span>
+        <div class="password-wrap"><input id="loginPass" type="password" autocomplete="current-password" placeholder="输入密码" required><button class="peek" type="button" id="peekLogin" aria-label="显示密码">显示</button></div>
+      </label>
+      <button class="btn primary wide" type="submit">登录管理台</button>
+      <div class="form-hint login-hint" id="loginHint"></div>
+    </form>
+    <div class="login-foot">登录后可自助修改管理员账号和密码。管理接口只接受 7 天有效的管理员 token。</div>
   </div>
 </div>
 
-<div class="app-view" id="appView" hidden>
-  <aside class="sidebar">
-    <div class="side-brand"><span class="brand-mark">P</span><div><b>PRIME</b><small>ADMIN</small></div></div>
-    <nav>
-      <button class="nav-item active" data-view="dashboard"><span>◫</span>总览</button>
-      <button class="nav-item" data-view="users"><span>◎</span>用户</button>
-      <button class="nav-item" data-view="orders"><span>▤</span>订单</button>
-      <button class="nav-item" data-view="redeem"><span>◇</span>兑换码</button>
-      <button class="nav-item" data-view="settings"><span>⚙</span>站点设置</button>
-      <button class="nav-item" data-view="persona"><span>✦</span>AI 人格</button>
-      <button class="nav-item" data-view="filters"><span>▦</span>滤镜库</button>
-      <button class="nav-item" data-view="events"><span>≡</span>审计日志</button>
+<div class="app-shell" id="appView" hidden>
+  <aside class="rail" aria-label="管理导航">
+    <div class="rail-brand"><span class="brand-mark">P</span><div><b>PRIME</b><small>ADMIN</small></div></div>
+    <nav class="rail-nav">
+      <span class="nav-group">运营</span>
+      <button class="nav-item active" data-view="dashboard"><span class="nav-ico">◫</span><span>总览</span></button>
+      <button class="nav-item" data-view="users"><span class="nav-ico">◎</span><span>用户</span></button>
+      <button class="nav-item" data-view="orders"><span class="nav-ico">▤</span><span>订单</span></button>
+      <button class="nav-item" data-view="redeem"><span class="nav-ico">◇</span><span>兑换码</span></button>
+      <span class="nav-group">内容</span>
+      <button class="nav-item" data-view="persona"><span class="nav-ico">✦</span><span>AI 人格</span></button>
+      <button class="nav-item" data-view="filters"><span class="nav-ico">▦</span><span>滤镜库</span></button>
+      <span class="nav-group">系统</span>
+      <button class="nav-item" data-view="settings"><span class="nav-ico">⚙</span><span>站点设置</span></button>
+      <button class="nav-item" data-view="events"><span class="nav-ico">≡</span><span>审计日志</span></button>
+      <button class="nav-item" data-view="account"><span class="nav-ico">◉</span><span>账号安全</span></button>
     </nav>
-    <div class="side-foot"><span id="sideDomain">uosar.yosar.cloud</span><small>Doka 1.3.20 · PRIME v0.4.5</small></div>
+    <div class="rail-foot"><span id="sideDomain">uosar.yosar.cloud</span><small>移动优先 · PRIME ADMIN</small></div>
   </aside>
 
-  <main class="main">
+  <div class="workspace">
     <header class="topbar">
-      <div><span class="crumb" id="crumb">总览</span><h1 id="pageTitle">今天，谁在用 PRIME？</h1></div>
-      <div class="top-right"><button class="icon-btn menu-toggle" id="menuToggle" aria-label="菜单">≡</button><a class="btn ghost small" href="/h5/" target="_blank">打开 H5 ↗</a><span class="admin-chip">玉玲 · OWNER</span><button class="icon-btn" id="logoutBtn">退出</button></div>
+      <div class="page-head">
+        <span class="crumb" id="crumb">总览</span>
+        <h1 id="pageTitle">今天，谁在用 PRIME？</h1>
+        <p id="pageSubtitle">实时看用户、订单和 AI 构图。</p>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="refreshBtn" type="button" aria-label="刷新" title="刷新">↻</button>
+        <button class="user-chip" id="accountChip" type="button"><span class="avatar" id="avatarInitial">玉</span><span id="chipName">管理员</span></button>
+        <button class="icon-btn desktop-only" id="logoutBtn" type="button">退出</button>
+      </div>
     </header>
 
-    <section class="panel active" id="panel-dashboard">
-      <div class="metric-grid">
-        <article><span>用户总数</span><strong id="mUsers">--</strong><small id="mNewUsers">今日新增 --</small></article>
-        <article><span>Pro 用户</span><strong id="mPro">--</strong><small>有效期内</small></article>
-        <article><span>今日 AI 构图</span><strong id="mScan">--</strong><small>scan 请求</small></article>
-        <article><span>今日订单 / 收入</span><strong id="mOrders">--</strong><small id="mRevenue">¥ --</small></article>
-      </div>
-      <div class="dash-grid">
-        <article class="card chart-card">
-          <div class="card-head"><h2>近 14 天</h2><span>scan / 新增用户 / 订单</span></div>
-          <div class="chart" id="usageChart"></div>
-          <div class="chart-legend"><span><i class="l-scan"></i>AI 构图</span><span><i class="l-users"></i>新增用户</span><span><i class="l-orders"></i>订单</span></div>
-        </article>
+    <main class="main">
+      <section class="panel active" id="panel-dashboard">
+        <div class="metric-grid">
+          <article><span>用户总数</span><strong id="mUsers">--</strong><small id="mNewUsers">今日新增 --</small></article>
+          <article><span>Pro 用户</span><strong id="mPro">--</strong><small>有效期内</small></article>
+          <article><span>今日 AI 构图</span><strong id="mScan">--</strong><small>scan 请求</small></article>
+          <article><span>今日收入</span><strong id="mOrders">--</strong><small id="mRevenue">已付 -- 单</small></article>
+        </div>
+        <div class="dash-grid">
+          <article class="card chart-card">
+            <div class="card-head"><h2>近 14 天</h2><span>scan · 新增 · 订单</span></div>
+            <div class="chart" id="usageChart"></div>
+            <div class="chart-legend"><span><i class="l-scan"></i>AI 构图</span><span><i class="l-users"></i>新增用户</span><span><i class="l-orders"></i>订单</span></div>
+          </article>
+          <article class="card">
+            <div class="card-head"><h2>站点状态</h2><span>实时</span></div>
+            <div class="status-list">
+              <div><span>公开域名</span><b id="domainValue">--</b></div>
+              <div><span>App 版本</span><b id="versionValue">--</b></div>
+              <div><span>维护模式</span><b id="maintenanceValue">--</b></div>
+              <div><span>AI 推理</span><b id="aiValue">--</b></div>
+              <div><span>公告</span><b id="announcementValue">--</b></div>
+            </div>
+            <div class="quick-actions"><button class="btn ghost small" type="button" data-goto="settings">站点设置</button><button class="btn ghost small" type="button" data-goto="redeem">生成兑换码</button></div>
+          </article>
+        </div>
         <article class="card">
-          <div class="card-head"><h2>站点状态</h2><span>实时</span></div>
-          <div class="status-list">
-            <div><span>公开域名</span><b id="domainValue">--</b></div>
-            <div><span>App 版本</span><b id="versionValue">--</b></div>
-            <div><span>维护模式</span><b id="maintenanceValue">--</b></div>
-            <div><span>公告</span><b id="announcementValue">--</b></div>
-          </div>
-          <div class="quick-actions"><button class="btn ghost small" data-goto="settings">改站点设置</button><button class="btn ghost small" data-goto="redeem">生成兑换码</button></div>
+          <div class="card-head"><h2>最近事件</h2><button class="text-btn" type="button" data-goto="events">全部 →</button></div>
+          <div class="event-list" id="recentEvents"></div>
         </article>
-      </div>
-      <article class="card">
-        <div class="card-head"><h2>最近事件</h2><button class="text-btn" data-goto="events">全部 →</button></div>
-        <div class="event-list" id="recentEvents"></div>
-      </article>
-    </section>
+      </section>
 
-    <section class="panel" id="panel-users">
-      <div class="toolbar"><input id="userSearch" placeholder="搜手机号 / 昵称"><button class="btn ghost small" id="userSearchBtn">搜索</button><span id="userTotal" class="muted"></span></div>
-      <article class="card table-card"><table><thead><tr><th>用户</th><th>手机号</th><th>Pro 到期</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody id="usersBody"></tbody></table></article>
-    </section>
+      <section class="panel" id="panel-users">
+        <div class="toolbar search-toolbar"><input id="userSearch" placeholder="搜手机号 / 昵称" enterkeyhint="search"><button class="btn ghost small" id="userSearchBtn" type="button">搜索</button><span id="userTotal" class="muted"></span></div>
+        <article class="card table-card"><table><thead><tr><th>用户</th><th>手机号</th><th>Pro 到期</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead><tbody id="usersBody"></tbody></table></article>
+      </section>
 
-    <section class="panel" id="panel-orders">
-      <div class="toolbar"><select id="orderStatus"><option value="">全部状态</option><option value="pending">待支付</option><option value="paid">已支付</option><option value="refunded">已退款</option></select><button class="btn ghost small" id="orderFilterBtn">筛选</button></div>
-      <article class="card table-card"><table><thead><tr><th>订单号</th><th>用户</th><th>套餐</th><th>金额</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody id="ordersBody"></tbody></table></article>
-    </section>
+      <section class="panel" id="panel-orders">
+        <div class="toolbar"><select id="orderStatus"><option value="">全部状态</option><option value="pending">待支付</option><option value="paid">已支付</option><option value="refunded">已退款</option></select><button class="btn ghost small" id="orderFilterBtn" type="button">筛选</button></div>
+        <article class="card table-card"><table><thead><tr><th>订单号</th><th>用户</th><th>套餐</th><th>金额</th><th>状态</th><th>时间</th><th>操作</th></tr></thead><tbody id="ordersBody"></tbody></table></article>
+      </section>
 
-    <section class="panel" id="panel-redeem">
-      <article class="card form-card">
-        <div class="card-head"><h2>生成兑换码</h2><span>可批量生成、停用</span></div>
-        <div class="form-row"><label>天数<input id="codeDays" type="number" value="30" min="1"></label><label>数量<input id="codeCount" type="number" value="10" min="1"></label><label>每码可用次数<input id="codeUses" type="number" value="1" min="1"></label><label>有效期（天）<input id="codeExpires" type="number" value="365" min="1"></label><button class="btn primary" id="genCodesBtn">生成</button></div>
-        <div class="form-hint" id="codeHint"></div>
-      </article>
-      <article class="card table-card"><table><thead><tr><th>兑换码</th><th>天数</th><th>已用 / 上限</th><th>有效期</th><th>状态</th><th>操作</th></tr></thead><tbody id="codesBody"></tbody></table></article>
-      <article class="card form-card compact">
-        <div class="card-head"><h2>固定体验码</h2></div><div class="code-pills"><span>PRIME2026</span><span>PRIME-30</span><span>PRIME-LIFETIME</span></div>
-        <p class="muted small">固定码走旧逻辑，不会出现在兑换码表中；生产建议关闭或改掉。</p>
-      </article>
-    </section>
+      <section class="panel" id="panel-redeem">
+        <article class="card form-card">
+          <div class="card-head"><h2>生成兑换码</h2><span>批量生成、随时停用</span></div>
+          <div class="form-row"><label class="field"><span>天数</span><input id="codeDays" type="number" value="30" min="1" inputmode="numeric"></label><label class="field"><span>数量</span><input id="codeCount" type="number" value="10" min="1" inputmode="numeric"></label><label class="field"><span>每码次数</span><input id="codeUses" type="number" value="1" min="1" inputmode="numeric"></label><label class="field"><span>有效期（天）</span><input id="codeExpires" type="number" value="365" min="1" inputmode="numeric"></label></div>
+          <div class="form-actions"><button class="btn primary" id="genCodesBtn" type="button">生成兑换码</button><span class="form-hint" id="codeHint"></span></div>
+        </article>
+        <article class="card table-card"><table><thead><tr><th>兑换码</th><th>天数</th><th>已用 / 上限</th><th>有效期</th><th>状态</th><th>操作</th></tr></thead><tbody id="codesBody"></tbody></table></article>
+        <article class="card form-card compact">
+          <div class="card-head"><h2>固定体验码</h2></div><div class="code-pills"><span>PRIME2026</span><span>PRIME-30</span><span>PRIME-LIFETIME</span></div>
+          <p class="muted small">固定码走旧逻辑，不会出现在兑换码表中；生产环境建议改掉。</p>
+        </article>
+      </section>
 
-    <section class="panel" id="panel-settings">
-      <article class="card form-card">
-        <div class="card-head"><h2>站点与公开地址</h2><span>所有接口和 H5 都从这里派生</span></div>
-        <div class="form-grid">
-          <label>公开域名<input id="setBaseUrl" placeholder="https://uosar.yosar.cloud"></label>
-          <label>App 版本<input id="setAppVersion"></label>
-          <label>下载地址<input id="setDownloadUrl" placeholder="https://..."></label>
-          <label>免费 AI 次数<input id="setFreeCount" type="number"></label>
-          <label>Pro AI 次数<input id="setProCount" type="number"></label>
-          <label>支持邮箱<input id="setSupportEmail"></label>
-          <label>抖音账号<input id="setDouyin"></label>
-          <label>小红书账号<input id="setRedbook"></label>
-          <label class="wide">水印样式（逗号分隔）<input id="setWatermark"></label>
-          <label class="wide">公告<textarea id="setAnnouncement" rows="2"></textarea></label>
-        </div>
-        <div class="toggles">
-          <label class="toggle"><input type="checkbox" id="setMaintenance">维护模式</label>
-          <label class="toggle"><input type="checkbox" id="setGlobal">全局启用</label>
-          <label class="toggle"><input type="checkbox" id="setRedeem">显示兑换入口</label>
-        </div>
-        <div class="form-actions"><button class="btn primary" id="saveSettingsBtn">保存站点设置</button><span class="form-hint" id="settingsHint"></span></div>
-      </article>
-    </section>
+      <section class="panel" id="panel-settings">
+        <article class="card form-card">
+          <div class="card-head"><h2>站点与公开地址</h2><span>接口和 H5 都从这里派生</span></div>
+          <div class="form-grid">
+            <label class="field wide"><span>公开域名</span><input id="setBaseUrl" placeholder="https://uosar.yosar.cloud"></label>
+            <label class="field"><span>App 版本</span><input id="setAppVersion"></label>
+            <label class="field"><span>下载地址</span><input id="setDownloadUrl" placeholder="https://..."></label>
+            <label class="field"><span>免费 AI 次数</span><input id="setFreeCount" type="number" inputmode="numeric"></label>
+            <label class="field"><span>Pro AI 次数</span><input id="setProCount" type="number" inputmode="numeric"></label>
+            <label class="field"><span>支持邮箱</span><input id="setSupportEmail" inputmode="email"></label>
+            <label class="field"><span>抖音账号</span><input id="setDouyin"></label>
+            <label class="field"><span>小红书账号</span><input id="setRedbook"></label>
+            <label class="field wide"><span>水印样式（逗号分隔）</span><input id="setWatermark"></label>
+            <label class="field wide"><span>公告</span><textarea id="setAnnouncement" rows="2"></textarea></label>
+          </div>
+          <div class="toggles">
+            <label class="toggle"><input type="checkbox" id="setMaintenance"><span>维护模式</span></label>
+            <label class="toggle"><input type="checkbox" id="setGlobal"><span>全局启用</span></label>
+            <label class="toggle"><input type="checkbox" id="setRedeem"><span>显示兑换入口</span></label>
+          </div>
+          <div class="form-actions"><button class="btn primary" id="saveSettingsBtn" type="button">保存站点设置</button><span class="form-hint" id="settingsHint"></span></div>
+        </article>
+      </section>
 
-    <section class="panel" id="panel-persona">
-      <article class="card form-card">
-        <div class="card-head"><h2>AI 人格</h2><span>流小萤 · 构图导演</span></div>
-        <div class="form-grid"><label>名字<input id="personaName"></label><label>角色<input id="personaRole"></label></div>
-        <label class="wide">System Prompt<textarea id="personaPrompt" rows="6"></textarea></label>
-        <div class="form-actions"><button class="btn primary" id="savePersonaBtn">保存人格</button><span class="form-hint" id="personaHint"></span></div>
-        <p class="muted small">Prompt 变更会影响 `/v1/persona/line` 的 DeepSeek 文案；没有配置 AI_API_KEY 时自动退回本地规则。</p>
-      </article>
-    </section>
+      <section class="panel" id="panel-persona">
+        <article class="card form-card">
+          <div class="card-head"><h2>AI 人格</h2><span>流小萤 · 构图导演</span></div>
+          <div class="form-grid"><label class="field"><span>名字</span><input id="personaName"></label><label class="field"><span>角色</span><input id="personaRole"></label></div>
+          <label class="field wide"><span>System Prompt</span><textarea id="personaPrompt" rows="7"></textarea></label>
+          <div class="form-actions"><button class="btn primary" id="savePersonaBtn" type="button">保存人格</button><span class="form-hint" id="personaHint"></span></div>
+          <p class="muted small">Prompt 会影响 `/v1/persona/line` 的 DeepSeek 文案；模型异常时自动退回本地规则。</p>
+        </article>
+      </section>
 
-    <section class="panel" id="panel-filters">
-      <article class="card form-card">
-        <div class="card-head"><h2>滤镜库</h2><span>27 款 · 可编辑 JSON</span></div>
-        <div class="filter-admin" id="filterAdmin"></div>
-        <label class="wide">自定义 catalog JSON<textarea id="filterJson" rows="8" spellcheck="false"></textarea></label>
-        <div class="form-actions"><button class="btn primary" id="saveFiltersBtn">保存滤镜库</button><span class="form-hint" id="filterHint"></span></div>
-      </article>
-    </section>
+      <section class="panel" id="panel-filters">
+        <article class="card form-card">
+          <div class="card-head"><h2>滤镜库</h2><span>可编辑 JSON</span></div>
+          <div class="filter-admin" id="filterAdmin"></div>
+          <label class="field wide"><span>自定义 catalog JSON</span><textarea id="filterJson" rows="10" spellcheck="false"></textarea></label>
+          <div class="form-actions"><button class="btn primary" id="saveFiltersBtn" type="button">保存滤镜库</button><span class="form-hint" id="filterHint"></span></div>
+        </article>
+      </section>
 
-    <section class="panel" id="panel-events">
-      <div class="toolbar"><select id="eventKind"><option value="">全部事件</option><option value="scan">AI 构图</option><option value="redeem">兑换</option><option value="admin">管理员</option><option value="feedback">反馈</option><option value="security">安全</option></select><button class="btn ghost small" id="eventFilterBtn">筛选</button></div>
-      <article class="card table-card"><table><thead><tr><th>时间</th><th>类型</th><th>内容</th></tr></thead><tbody id="eventsBody"></tbody></table></article>
-    </section>
+      <section class="panel" id="panel-events">
+        <div class="toolbar"><select id="eventKind"><option value="">全部事件</option><option value="scan">AI 构图</option><option value="redeem">兑换</option><option value="admin">管理员</option><option value="feedback">反馈</option><option value="security">安全</option></select><button class="btn ghost small" id="eventFilterBtn" type="button">筛选</button></div>
+        <article class="card table-card"><table><thead><tr><th>时间</th><th>类型</th><th>内容</th></tr></thead><tbody id="eventsBody"></tbody></table></article>
+      </section>
+
+      <section class="panel" id="panel-account">
+        <article class="card form-card account-card">
+          <div class="account-banner"><span class="avatar big">◉</span><div><h2>账号安全</h2><p>当前账号 <b id="accountName">--</b> · OWNER</p></div></div>
+          <div class="notice">修改账号或密码需要验证当前密码；保存后所有旧登录会立即失效，并自动换发新 token。</div>
+          <div class="form-grid">
+            <label class="field"><span>管理员账号</span><input id="acctUsername" autocomplete="username" maxlength="24"></label>
+            <label class="field"><span>当前密码</span><input id="acctCurrent" type="password" autocomplete="current-password" placeholder="验证身份"></label>
+            <label class="field"><span>新密码（可选）</span><input id="acctNew" type="password" autocomplete="new-password" placeholder="至少 8 位"></label>
+            <label class="field"><span>确认新密码</span><input id="acctConfirm" type="password" autocomplete="new-password" placeholder="再输入一次"></label>
+          </div>
+          <div class="form-actions"><button class="btn primary" id="saveAccountBtn" type="button">保存账号</button><span class="form-hint" id="accountHint"></span></div>
+        </article>
+      </section>
+    </main>
+
     <footer class="admin-footer">PRIME 管理台 · <span id="footerDomain">uosar.yosar.cloud</span> · 只有管理员 token 能访问 /admin/api</footer>
-  </main>
+  </div>
+
+  <nav class="mobile-dock" aria-label="移动端导航">
+    <button class="dock-item active" data-view="dashboard"><span>◫</span>总览</button>
+    <button class="dock-item" data-view="users"><span>◎</span>用户</button>
+    <button class="dock-item" data-view="orders"><span>▤</span>订单</button>
+    <button class="dock-item" data-view="redeem"><span>◇</span>兑换</button>
+    <button class="dock-item" id="moreBtn" type="button"><span>⋯</span>更多</button>
+  </nav>
 </div>
-<div class="toast" id="toast"></div>
-<script src="/admin/admin.js"></script>
+
+<div class="sheet-backdrop" id="moreBackdrop" hidden></div>
+<div class="sheet" id="moreSheet" hidden>
+  <div class="sheet-handle"></div>
+  <div class="sheet-head"><b>更多管理</b><span>站点、内容与账号</span></div>
+  <div class="sheet-links">
+    <button data-goto="settings"><span>⚙</span>站点设置</button>
+    <button data-goto="persona"><span>✦</span>AI 人格</button>
+    <button data-goto="filters"><span>▦</span>滤镜库</button>
+    <button data-goto="events"><span>≡</span>审计日志</button>
+    <button data-goto="account"><span>◉</span>账号安全</button>
+  </div>
+  <button class="btn danger wide" id="logoutSheet" type="button">退出登录</button>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="/admin/admin.js?v=20261129"></script>
 </body>
 </html>

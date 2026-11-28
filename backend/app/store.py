@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import sqlite3
 import time
 import uuid
@@ -262,8 +263,63 @@ def log_event(kind: str, payload: dict) -> None:
         )
 
 
+PASSWORD_ITERATIONS = 260_000
+
+
+def admin_username() -> str:
+    return (get_setting("admin_username", ADMIN_USER) or ADMIN_USER).strip() or ADMIN_USER
+
+
+def _password_hash(password: str, salt_hex: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), PASSWORD_ITERATIONS
+    ).hex()
+
+
+def verify_admin_credentials(username: str, password: str) -> bool:
+    """Check DB-backed credentials first, then the legacy env credential."""
+    stored_hash = get_setting("admin_password_hash", "") or ""
+    if stored_hash:
+        salt = get_setting("admin_password_salt", "") or ""
+        if not salt:
+            return False
+        expected = _password_hash(password[:128], salt)
+        return hmac.compare_digest(username.encode(), admin_username().encode()) and hmac.compare_digest(
+            expected.encode(), stored_hash.encode()
+        )
+    return hmac.compare_digest(username.encode(), ADMIN_USER.encode()) and hmac.compare_digest(
+        password.encode(), ADMIN_PASSWORD.encode()
+    )
+
+
+def admin_password_is_custom() -> bool:
+    return bool(get_setting("admin_password_hash", ""))
+
+
+def update_admin_credentials(username: str, new_password: str = "") -> None:
+    """Persist the admin login. Any change bumps the session version."""
+    username = username.strip()[:24]
+    if username:
+        set_setting("admin_username", username)
+    if new_password:
+        salt = secrets.token_hex(16)
+        set_setting("admin_password_salt", salt)
+        set_setting("admin_password_hash", _password_hash(new_password[:128], salt))
+    version = int(get_setting("admin_session_version", "1") or "1") + 1
+    set_setting("admin_session_version", str(version))
+
+
+def _admin_session_version() -> int:
+    return int(get_setting("admin_session_version", "1") or "1")
+
+
 def make_admin_token(name: str = "") -> str:
-    payload = _b64(json.dumps({"role": "admin", "name": name or ADMIN_USER, "ts": int(time.time())}, separators=(",", ":")).encode())
+    payload = _b64(
+        json.dumps(
+            {"role": "admin", "name": name or admin_username(), "ts": int(time.time()), "v": _admin_session_version()},
+            separators=(",", ":"),
+        ).encode()
+    )
     sig = _b64(hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).digest())
     return f"{payload}.{sig}"
 
@@ -276,6 +332,8 @@ def parse_admin_token(token: str) -> dict | None:
             return None
         data = json.loads(_unb64(payload))
         if data.get("role") != "admin":
+            return None
+        if int(data.get("v") or 0) != _admin_session_version():
             return None
         # 管理 token 最长 7 天，避免浏览器 localStorage 里的旧 token 永久有效。
         if time.time() - float(data.get("ts") or 0) > 7 * 86400:

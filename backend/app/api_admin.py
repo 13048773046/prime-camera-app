@@ -60,11 +60,10 @@ class PersonaReq(BaseModel):
 @router.post("/login")
 async def admin_login(req: LoginReq):
     username = req.username.strip()
-    if not hmac.compare_digest(username.encode(), store.ADMIN_USER.encode()) or not hmac.compare_digest(
-        req.password.encode(), store.ADMIN_PASSWORD.encode()
-    ):
+    if not store.verify_admin_credentials(username, req.password):
         store.log_event("admin_login_failed", {"username": username})
         return fail("管理员账号或密码错误")
+    username = store.admin_username()
     token = store.make_admin_token(username)
     store.log_event("admin_login", {"username": username})
     return ok(
@@ -75,6 +74,54 @@ async def admin_login(req: LoginReq):
             "public_base_url": store.get_setting("public_base_url", store.PUBLIC_BASE_URL),
         }
     )
+
+
+class AccountReq(BaseModel):
+    current_password: str = ""
+    username: str = ""
+    new_password: str = ""
+
+
+@router.get("/account")
+async def get_account(admin=Depends(admin_required)):
+    return ok(
+        {
+            "username": store.admin_username(),
+            "role": "owner",
+            "password_custom": store.admin_password_is_custom(),
+        }
+    )
+
+
+@router.put("/account")
+async def update_account(req: AccountReq, admin=Depends(admin_required)):
+    if not store.verify_admin_credentials(store.admin_username(), req.current_password):
+        return fail("当前密码不正确")
+    username = req.username.strip()
+    new_password = req.new_password
+    if not username and not new_password:
+        return fail("没有需要修改的内容")
+    if username and not (2 <= len(username) <= 24):
+        return fail("账号长度需要 2–24 个字符")
+    if new_password:
+        if len(new_password) < 8:
+            return fail("新密码至少 8 位")
+        if len(new_password) > 128:
+            return fail("新密码过长")
+        if new_password == req.current_password:
+            return fail("新密码不能和当前密码相同")
+    target_username = username or store.admin_username()
+    store.update_admin_credentials(target_username, new_password)
+    token = store.make_admin_token(target_username)
+    store.log_event(
+        "admin_account_update",
+        {
+            "admin": admin["name"],
+            "username_changed": bool(username and username != admin["name"]),
+            "password_changed": bool(new_password),
+        },
+    )
+    return ok({"token": token, "username": target_username, "password_custom": True})
 
 
 @router.get("/retention_placeholder")
