@@ -443,6 +443,10 @@ class LiveComposer {
       hint = '镜头抬高一点，多收一点环境';
       reasons = const ['主体偏低', '上方环境占比不够'];
       action = '抬机位';
+    } else if (!isStreet && box[3] > 0.70) {
+      hint = '再退半步，给主体留点空间';
+      reasons = const ['主体有点太满', '边缘容易切到'];
+      action = '退后';
     } else if (box[3] < 0.18) {
       hint = '再走近一点，让重点更清楚';
       reasons = const ['画面重点偏小', '环境占得有点多'];

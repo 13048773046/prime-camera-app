@@ -28,35 +28,45 @@ class ScanPlan {
   final String filterName;
   final String? templateUrl;
 
+  /// Doka 的 `ExifFocalLength` 实际被客户端当成变焦倍率使用（1.0/2.0/3.0…）。
+  /// 我们后端历史上也发过 26/52 这类毫米值，这里把两种约定都归一化。
+  double? get targetZoom {
+    final value = double.tryParse(focalLength.trim());
+    if (value == null || value <= 0) return null;
+    if (value <= 10.5) return value;
+    if (value <= 260) return value / 26.0;
+    return null;
+  }
+
   /// 服务端只回中文/英文滤镜名；映射到 24 款本地胶片 id。
   String get filterId => switch (filterName) {
-        'Doka S50' || 'S50' => 'doka_s50',
-        'Doka S100' || 'S100' => 'doka_s100',
-        'Doka S160' || 'S160' => 'doka_s160',
-        'Doka S200' || 'S200' => 'doka_s200',
-        'Doka S400' || 'S400' => 'doka_s400',
-        'Doka X100' || 'X100' => 'doka_x100',
-        'Doka X400' || 'X400' => 'doka_x400',
-        'Classic Chrome' => 'f_classic_chrome',
-        'PROVIA' || 'Provia' => 'f_provia',
-        'Velvia' => 'f_velvia',
-        'CC' => 'f_cc',
-        'Classic Neg' => 'f_classic_neg',
-        'CN' => 'f_cn',
-        'C200' => 'f_c200',
-        '160C' => 'f_160c',
-        'Pro Neg' => 'f_pro_neg',
-        '400H' => 'f_400h',
-        'F S100' => 'f_s100',
-        'F S400' => 'f_s400',
-        'Portra 160' => 'k_portra160',
-        'Gold 200' => 'k_gold200',
-        'Portra 400' => 'k_portra400',
-        'Vista 800' => 'agfa_vista800',
-        'AP 100' || 'APX 100' => 'agfa_ap100',
-        '清透' || 'Clear' => 'doka_s100',
-        _ => 'none',
-      };
+    'Doka S50' || 'S50' => 'doka_s50',
+    'Doka S100' || 'S100' => 'doka_s100',
+    'Doka S160' || 'S160' => 'doka_s160',
+    'Doka S200' || 'S200' => 'doka_s200',
+    'Doka S400' || 'S400' => 'doka_s400',
+    'Doka X100' || 'X100' => 'doka_x100',
+    'Doka X400' || 'X400' => 'doka_x400',
+    'Classic Chrome' => 'f_classic_chrome',
+    'PROVIA' || 'Provia' => 'f_provia',
+    'Velvia' => 'f_velvia',
+    'CC' => 'f_cc',
+    'Classic Neg' => 'f_classic_neg',
+    'CN' => 'f_cn',
+    'C200' => 'f_c200',
+    '160C' => 'f_160c',
+    'Pro Neg' => 'f_pro_neg',
+    '400H' => 'f_400h',
+    'F S100' => 'f_s100',
+    'F S400' => 'f_s400',
+    'Portra 160' => 'k_portra160',
+    'Gold 200' => 'k_gold200',
+    'Portra 400' => 'k_portra400',
+    'Vista 800' => 'agfa_vista800',
+    'AP 100' || 'APX 100' => 'agfa_ap100',
+    '清透' || 'Clear' => 'doka_s100',
+    _ => 'none',
+  };
 
   factory ScanPlan.fromData(Map<String, dynamic> data) {
     Map<String, dynamic> map(dynamic value) =>
@@ -66,14 +76,10 @@ class ScanPlan {
       final value = (rect[key] as num?) ?? (rect[lower] as num?) ?? 0;
       return value.toDouble();
     }
+
     final filter = map(data['AiCameraFilter']);
     return ScanPlan(
-      cropRect: [
-        n('X', 'x'),
-        n('Y', 'y'),
-        n('W', 'w'),
-        n('H', 'h'),
-      ],
+      cropRect: [n('X', 'x'), n('Y', 'y'), n('W', 'w'), n('H', 'h')],
       reason: data['ComposeReason']?.toString() ?? '',
       focalLength: data['ExifFocalLength']?.toString() ?? '',
       bodyRange: data['BodyRange']?.toString() ?? '',
@@ -88,7 +94,12 @@ class ScanPlan {
 /// 未配置时保持纯端侧模式，IPA 不依赖任何外部服务。
 class ScanApi {
   ScanApi({String? baseUrl})
-    : baseUrl = baseUrl ?? const String.fromEnvironment('PRIME_API_BASE', defaultValue: 'https://uosar.yosar.cloud');
+    : baseUrl =
+          baseUrl ??
+          const String.fromEnvironment(
+            'PRIME_API_BASE',
+            defaultValue: 'https://uosar.yosar.cloud',
+          );
 
   final String baseUrl;
 
@@ -106,7 +117,9 @@ class ScanApi {
     String aspect = '3:4',
   }) async {
     if (!enabled) return null;
-    final uri = Uri.parse('${baseUrl.replaceAll(RegExp(r'/+$'), '')}/ai_camera/v2');
+    final uri = Uri.parse(
+      '${baseUrl.replaceAll(RegExp(r'/+$'), '')}/ai_camera/v2',
+    );
     final request = http.MultipartRequest('POST', uri)
       ..fields['shoot_type'] = 'preview'
       ..fields['direction'] = scene

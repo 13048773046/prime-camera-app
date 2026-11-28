@@ -186,6 +186,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   String? _actionLabel;
   DateTime? _lastAutoZoomAt;
   bool _autoZoomBusy = false;
+  int _autoZoomRunId = 0;
+  double? _serverTargetZoom;
+  DateTime? _serverZoomAt;
 
   static const List<double> _zoomValues = [0.5, 1.0, 2.0, 5.0, 10.0];
   static const List<String> _zoomLabels = ['.5x', '1x', '2x', '5x', '10x'];
@@ -547,6 +550,14 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         _recommendedFilterName = plan.filterName;
         _recommendedFilterId = plan.filterId;
       });
+      // Doka 在 scan 返回后用 ExifFocalLength 做 1s 动画变焦；
+      // 这里把服务端焦距/倍率作为权威目标，替代本地“主体框高度猜倍率”。
+      final targetZoom = plan.targetZoom;
+      if (targetZoom != null && CameraPrefs.instance.autoZoom) {
+        _serverTargetZoom = targetZoom.clamp(0.5, 10.0);
+        _serverZoomAt = DateTime.now();
+        unawaited(_animateZoomTo(_serverTargetZoom!, fromScan: true));
+      }
       // Doka `tvAiFilterTip`：扫完给 AI 滤镜建议，3.2 秒后收起。
       if (plan.filterName.isNotEmpty && plan.filterId != 'none') {
         _aiFilterTipTimer?.cancel();
@@ -753,6 +764,12 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   /// 跟着换焦段。这里用人体框高度和目标高度的比例做一次迟滞变焦，
   /// 避免 1×↔2× 来回跳；真正按下快门仍保留用户选择的焦段。
   Future<void> _maybeAutoZoom(GuidanceFrame frame, ComposeResult guide) async {
+    final serverZoomAt = _serverZoomAt;
+    if (serverZoomAt != null &&
+        DateTime.now().difference(serverZoomAt) < const Duration(seconds: 8)) {
+      // 服务端 scan 已经给了目标焦段，8 秒内不要再让本地启发式抢回去。
+      return;
+    }
     if (!_live ||
         _analyzing ||
         guide.confidence <= 0.05 ||
@@ -767,15 +784,15 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     final targetH = _activePlan.targetHeight.clamp(0.18, 0.78);
     final ratio = targetH / subjectH;
     final currentZoom = _zoom;
-    final desired = (currentZoom * ratio).clamp(0.5, 10.0);
-    var nearest = _nearestZoomIndex(desired);
-    if (nearest == 0 && !_ultraWideAvailable) nearest = 1;
-    if (nearest == _zoomIndex) return;
+    final desired = (currentZoom * ratio).clamp(
+      _ultraWideAvailable ? 0.5 : 1.0,
+      10.0,
+    );
 
-    // 只有明显偏小/偏大才切；0.72–1.35 的误差留在原地，靠走位解决。
-    if (ratio > 1.35 && nearest > _zoomIndex) {
+    // 只有明显偏小/偏大才动；0.72–1.35 的误差留在原地，靠走位解决。
+    if (ratio > 1.35 && desired > currentZoom + 0.15) {
       // 继续拉近。
-    } else if (ratio < 0.72 && nearest < _zoomIndex) {
+    } else if (ratio < 0.72 && desired < currentZoom - 0.10) {
       // 退一点，给主体留出环境。
     } else {
       return;
@@ -787,18 +804,46 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       return;
     }
     _lastAutoZoomAt = now;
+    // 与 Doka 一样平滑推焦，不再 1×/2× 硬跳档。
+    await _animateZoomTo(desired);
+    if (mounted) {
+      _showPrompt(
+        'AI 自动变焦',
+        '主体占比 ${(subjectH * 100).round()}% · ${desired.toStringAsFixed(1)}x',
+        1700,
+      );
+    }
+  }
+
+  /// Doka `ValueAnimator.ofFloat(currentZoom, exifFocalLength)` 的 Flutter 版本：
+  /// 1000ms、easeOutCubic 曲线，按约 15 帧把目标倍率推给原生相机。
+  Future<void> _animateZoomTo(double target, {bool fromScan = false}) async {
+    final clamped = target.clamp(_ultraWideAvailable ? 0.5 : 1.0, 10.0);
+    final start = _zoom;
+    if ((clamped - start).abs() < 0.04) return;
+    final runId = ++_autoZoomRunId;
     _autoZoomBusy = true;
+    if (fromScan && clamped > start + 0.12) {
+      _showPrompt('继续拉近', 'AI 正在调整焦段', 1600);
+    }
+    const steps = 15;
+    const stepMs = 66;
     try {
-      await _selectZoom(nearest);
-      if (mounted) {
-        _showPrompt(
-          'AI 自动变焦',
-          '主体占比 ${(subjectH * 100).round()}% · 切到 ${_zoomLabels[nearest]}',
-          1700,
-        );
+      for (var i = 1; i <= steps; i++) {
+        await Future.delayed(const Duration(milliseconds: stepMs));
+        if (!mounted || runId != _autoZoomRunId) return;
+        final t = i / steps;
+        final eased = Curves.easeOutCubic.transform(t);
+        final value = start + (clamped - start) * eased;
+        final actual = await _camera.setZoom(value);
+        if (!mounted || runId != _autoZoomRunId) return;
+        setState(() {
+          _zoom = actual ?? value;
+          _zoomIndex = _nearestZoomIndex(_zoom);
+        });
       }
     } finally {
-      _autoZoomBusy = false;
+      if (runId == _autoZoomRunId) _autoZoomBusy = false;
     }
   }
 
@@ -988,6 +1033,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   void _onZoomGesture(double next) {
+    // 用户手动捏合/拖拨盘时立刻取消 AI 自动变焦，避免抢镜头。
+    _autoZoomRunId++;
+    _autoZoomBusy = false;
+    _serverZoomAt = null;
     final value = next.clamp(_ultraWideAvailable ? 0.5 : 1.0, 10.0);
     setState(() {
       _zoom = value;
