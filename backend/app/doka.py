@@ -230,8 +230,8 @@ def make_plan(
     y = min(max(target_cy - crop_h / 2, 0.0), 1.0 - crop_h)
     rect = [round(x, 4), round(y, 4), round(crop_w, 4), round(crop_h, 4)]
 
-    recommended_zoom = min(5.0, max(0.5, zoom * (target_h / max(subject_h, 0.05))))
-    recommended_distance = round(1.75 * (subject_h / max(target_h, 0.05)), 1)
+    recommended_zoom = min(10.0, max(0.5, zoom * (target_h / max(subject_h, 0.05))))
+    recommended_distance = round(1.75 * (target_h / max(subject_h, 0.05)), 1)
     recommended_distance = min(8.0, max(0.5, recommended_distance))
     if recommended_distance < 1.0:
         body_range = "close"
