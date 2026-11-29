@@ -225,7 +225,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   bool _wasAligned = false;
   String? _promptTitle;
   String? _promptSubtitle;
-  String? _lastActionLabel;
   String? _actionLabel;
   DateTime? _lastAutoZoomAt;
   bool _autoZoomBusy = false;
@@ -462,7 +461,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       _lockedSubjectBox = null;
       _aligned = false;
       _alignProgress = 0.12;
-      _lastActionLabel = null;
     });
     _analyzeTimer = Timer(const Duration(milliseconds: 1800), () {
       if (!mounted) return;
@@ -504,6 +502,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _aiRunId++;
     _aiMoveHint = '';
     _liveCue = '';
+    _pendingCue = '';
+    _pendingCueCount = 0;
     _subjectName = '';
     _subjectCoachShown = false;
     _offersPending = false;
@@ -525,7 +525,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       _subjectHintVisible = false;
       _aligned = false;
       _alignProgress = 0.12;
-      _lastActionLabel = null;
       _planIndex = 0;
       _showAiFilterTip = false;
     });
@@ -1054,12 +1053,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         CameraPrefs.instance.aiAutoCapture ? '保持稳定，马上自动拍' : '构图锁定后按快门',
         1800,
       );
-    } else if (!_analyzing &&
-        guide.confidence > 0 &&
-        guide.actionLabel != _lastActionLabel) {
-      _showPrompt('请对准彩色圆环', '跟随引导线移动手机', 1600);
     }
-    _lastActionLabel = guide.actionLabel;
+    // 顶部只留一条实时口令；之前每次动作标签变化都弹“跟随引导线移动手机”，
+    // 会和 HUD 的“向左半步”打架，用户不知道该听哪句。
     _wasAligned = newlyAligned;
   }
 
@@ -1417,7 +1413,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       _lockedSubjectBox = null;
       _aligned = false;
       _alignProgress = 0.12;
-      _lastActionLabel = null;
       _showAiFilterTip = false;
       _subjectHintVisible = false;
       _aiMoveHint = '';
