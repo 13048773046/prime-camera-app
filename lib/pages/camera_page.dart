@@ -159,6 +159,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   bool _flashOn = false;
   String? _subjectKind;
   bool _ultraWideAvailable = true;
+  bool _backUltraWide = true;
   bool _gridOn = false;
   bool _planSheetOpen = false;
   int _planIndex = 0;
@@ -199,6 +200,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   double _lastPitch = 0;
   bool _live = false;
   bool _analyzing = false;
+  double _previewW = 1080;
+  double _previewH = 1920;
   bool _restarting = false;
   int _restartAttempts = 0;
   bool _composeEnabled = true;
@@ -220,7 +223,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   DateTime? _serverZoomAt;
 
   static const List<double> _zoomValues = [0.5, 1.0, 2.0, 5.0, 10.0];
-  static const List<String> _zoomLabels = ['.5x', '1x', '2x', '5x', '10x'];
+  static const List<String> _zoomLabels = ['0.5x', '1x', '2x', '5x', '10x'];
 
   static const List<_ShotPlan> _plans = [
     _ShotPlan(
@@ -396,7 +399,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     setState(() {
       _status = init.status;
       _statusMessage = init.message;
-      _ultraWideAvailable = init.ultraWide;
+      _backUltraWide = init.ultraWide;
+      _ultraWideAvailable = init.ultraWide && _camera.position == 'back';
       _live = init.status == CameraStatus.ready;
       _composeEnabled = false;
       _analyzing = false;
@@ -420,6 +424,19 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _guidanceSub = _camera.guidanceStream.listen(_onGuidanceFrame);
     _frameSub = _camera.frameStream.listen((tick) {
       _lastFrameTs = tick.ts;
+      // 换超广角/切前后置时分辨率可能变（1080p↔4:3），
+      // 预览按真实 buffer 比例排版，避免画面被拉长。
+      if (tick.width > 0 && tick.height > 0) {
+        final portrait = tick.width <= tick.height;
+        final w = (portrait ? tick.width : tick.height).toDouble();
+        final h = (portrait ? tick.height : tick.width).toDouble();
+        if ((w - _previewW).abs() > 1 || (h - _previewH).abs() > 1) {
+          setState(() {
+            _previewW = w;
+            _previewH = h;
+          });
+        }
+      }
     });
     _startFrameWatchdog();
   }
@@ -752,7 +769,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         case _AiOfferKind.lens:
           await _selectZoom(0);
           if (!mounted) return;
-          _showPrompt('流小萤：广角已换上', '0.5× · 重新看构图', 2200);
+          if (_zoom > 0.62) {
+            _showPrompt('流小萤：没切到超广角', '先用当前焦段，我继续看构图', 2200);
+          } else {
+            _showPrompt('流小萤：广角已换上', '0.5× · 重新看构图', 2200);
+          }
           _startLiveGuidance();
       }
     }
@@ -1078,6 +1099,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
           _zoomIndex = _nearestZoomIndex(_zoom);
         });
       }
+      // 目标在 0.5× 档但原生始终没切过去时，别再反复让用户等。
+      if (clamped < 0.8 && _zoom > 0.62 && mounted) {
+        setState(() => _ultraWideAvailable = false);
+        _showPrompt('这台设备没切到超广角', '先用 1× 继续构图', 2000);
+      }
     } finally {
       if (runId == _autoZoomRunId) _autoZoomBusy = false;
     }
@@ -1237,14 +1263,20 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     final actual = await _camera.switchCamera();
     if (!mounted || actual == null) return;
     final nearest = _nearestZoomIndex(actual);
+    final onBack = _camera.position == 'back';
     setState(() {
       _zoomIndex = nearest;
       _zoom = actual;
+      // 前置没有超广角，切过去后必须把 0.5× 关掉，否则点了毫无反应。
+      _ultraWideAvailable = onBack && _backUltraWide;
     });
   }
 
   Future<void> _selectZoom(int index) async {
-    if (index == 0 && !_ultraWideAvailable) return;
+    if (index == 0 && (!_ultraWideAvailable || _camera.position != 'back')) {
+      _showPrompt('这台设备没有超广角', '保持 1× 广角拍摄', 1800);
+      return;
+    }
     if (_zoomIndex == index && (_zoom - _zoomValues[index]).abs() < 0.01) {
       return;
     }
@@ -1257,11 +1289,24 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       setState(() => _zoom = _zoomValues[index]);
       return;
     }
+    if (index == 0 && actual > 0.62) {
+      // 原生没真正切到超广角：不假装成功，回到可用倍率并收起 0.5×。
+      setState(() {
+        _ultraWideAvailable = false;
+        _zoom = actual;
+        _zoomIndex = _nearestZoomIndex(actual);
+      });
+      _showPrompt('没切到超广角', '继续用 1× 拍，我按 1× 给构图', 2400);
+      return;
+    }
     final nearest = _nearestZoomIndex(actual);
     setState(() {
       _zoomIndex = nearest;
       _zoom = actual;
     });
+    if (index == 0 && actual <= 0.62) {
+      _showPrompt('0.5× 超广角', '画面变宽，能收进更多环境', 1600);
+    }
   }
 
   void _scheduleZoom(double value) {
@@ -2128,8 +2173,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
               fit: BoxFit.cover,
               clipBehavior: Clip.hardEdge,
               child: SizedBox(
-                width: 1080,
-                height: 1920,
+                width: _previewW,
+                height: _previewH,
                 child: Texture(textureId: id),
               ),
             ),
@@ -2214,9 +2259,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
               for (int i = 0; i < _zoomLabels.length; i++)
                 GestureDetector(
                   key: ValueKey('zoom-$i'),
-                  onTap: i == 0 && !_ultraWideAvailable
-                      ? null
-                      : () => _selectZoom(i),
+                  // 0.5× 始终可点：没有超广角时给明确说明，而不是一个没反应的灰按钮。
+                  onTap: () => _selectZoom(i),
                   behavior: HitTestBehavior.opaque,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 160),

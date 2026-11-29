@@ -28,10 +28,19 @@ class CameraService {
   bool _initialized = false;
   int? _textureId;
   bool _ultraWide = false;
+  String _lens = 'wide';
+  String _position = 'back';
 
   int? get textureId => _textureId;
   bool get isReady => _initialized && _textureId != null;
   bool get ultraWideAvailable => _ultraWide;
+
+  /// 原生当前实际挂载的镜头：wide / ultraWide / telephoto / none。
+  /// 切 0.5× 后用它核对是否真的换到了超广角，而不是只改了个数字。
+  String get lens => _lens;
+
+  /// back / front。
+  String get position => _position;
 
   /// 实时构图流：原生约 5–6fps 推送，空结果表示画面里没有找到主体。
   Stream<GuidanceFrame> get guidanceStream => _guidance.stream;
@@ -76,6 +85,7 @@ class CameraService {
         final status = result?['status']?.toString() ?? 'unavailable';
         final id = (result?['textureId'] as num?)?.toInt();
         _ultraWide = result?['ultraWide'] == true;
+        _lens = result?['lens']?.toString() ?? _lens;
         switch (status) {
           case 'ready':
             _initialized = true;
@@ -138,6 +148,7 @@ class CameraService {
         _initialized = true;
         _textureId = (result?['textureId'] as num?)?.toInt();
         _ultraWide = result?['ultraWide'] == true;
+        _lens = result?['lens']?.toString() ?? _lens;
         return true;
       }
       return false;
@@ -165,7 +176,13 @@ class CameraService {
         'setZoom',
         {'zoom': zoom},
       );
-      return (result?['zoom'] as num?)?.toDouble();
+      if (result == null) return null;
+      _lens = result['lens']?.toString() ?? _lens;
+      _position = result['position']?.toString() ?? _position;
+      if (result['ultraWide'] is bool) {
+        _ultraWide = result['ultraWide'] as bool;
+      }
+      return (result['zoom'] as num?)?.toDouble();
     } on MissingPluginException {
       // 演示模式。
       return null;
@@ -205,7 +222,10 @@ class CameraService {
       final result = await _channel.invokeMapMethod<String, dynamic>(
         'switchCamera',
       );
-      return (result?['zoom'] as num?)?.toDouble();
+      if (result == null) return null;
+      _lens = result['lens']?.toString() ?? _lens;
+      _position = result['position']?.toString() ?? _position;
+      return (result['zoom'] as num?)?.toDouble();
     } on MissingPluginException {
       // 演示模式。
       return null;

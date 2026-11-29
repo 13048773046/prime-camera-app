@@ -407,7 +407,21 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
 
   private static func makeUltraWideDevice() -> AVCaptureDevice? {
     guard #available(iOS 13.0, *) else { return nil }
-    return AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back)
+    if let device = AVCaptureDevice.default(
+      .builtInUltraWideCamera,
+      for: .video,
+      position: .back
+    ) {
+      return device
+    }
+    // 少数系统版本下 default 会返回 nil（虚拟设备占用/发现时机），
+    // 再用 DiscoverySession 兜底，避免 0.5× 按钮被误判成不可用。
+    let discovery = AVCaptureDevice.DiscoverySession(
+      deviceTypes: [.builtInUltraWideCamera],
+      mediaType: .video,
+      position: .back
+    )
+    return discovery.devices.first
   }
 
   private static func lensName(_ device: AVCaptureDevice?) -> String {
@@ -1047,6 +1061,7 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
           "zoom": actual,
           "position": self.currentPosition == .back ? "back" : "front",
           "lens": PrimeCameraHost.lensName(self.currentDevice),
+          "ultraWide": PrimeCameraHost.makeUltraWideDevice() != nil,
         ])
       }
     }
@@ -1055,7 +1070,9 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   /// 返回“相对广角”的逻辑倍率：超广角设备的 factor=1.0 对应 0.5×。
   private func setZoomFactor(on device: AVCaptureDevice, logicalZoom: CGFloat) -> CGFloat {
     let isUltraWide = device.deviceType == .builtInUltraWideCamera
-    let minFactor = max(1.0, device.minAvailableVideoZoomFactor)
+    // 虚拟三摄/双广角在部分机型上支持 0.5×（factor 0.5），
+    // 这里不能写死 1.0，否则超广角永远只能停在 1×。
+    let minFactor = max(0.5, device.minAvailableVideoZoomFactor)
     let maxFactor = min(device.maxAvailableVideoZoomFactor, 10.0)
     let desiredFactor = isUltraWide ? logicalZoom / 0.5 : logicalZoom
     var actualFactor = max(minFactor, min(maxFactor, desiredFactor))
@@ -1080,32 +1097,64 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   }
 
   /// 在运行中的 session 上换输入；失败会把旧输入装回去，避免切镜头后黑屏。
+  /// 直接热切在部分机型上会让 session 停摆：预览冻结、0.5× 看似选中却没有画面。
+  /// 所以热切失败时停止会话再重装一次，保证“点 0.5× 就能看到广角画面”。
   @discardableResult
   private func replaceInput(
     with device: AVCaptureDevice,
     position: AVCaptureDevice.Position? = nil
   ) -> Bool {
+    let targetPosition = position ?? currentPosition
+    if installInput(device, position: targetPosition) {
+      return true
+    }
+    let wasRunning = session.isRunning
+    if wasRunning {
+      session.stopRunning()
+      isRunning = false
+    }
+    let added = installInput(device, position: targetPosition)
+    if wasRunning {
+      session.startRunning()
+      isRunning = true
+    }
+    // 停启会话后连接可能重建，重新约束方向和镜像，否则会拿到横屏 buffer。
+    applyConnectionSettings()
+    return added
+  }
+
+  /// 只做一次输入替换，不改 running 状态；调用方负责恢复会话。
+  private func installInput(
+    _ device: AVCaptureDevice,
+    position: AVCaptureDevice.Position
+  ) -> Bool {
     guard let newInput = try? AVCaptureDeviceInput(device: device) else { return false }
     let oldInput = currentInput
     let oldDevice = currentDevice
     let oldPosition = currentPosition
-    let targetPosition = position ?? currentPosition
+    let oldPreset = session.sessionPreset
     session.beginConfiguration()
     // 先按目标镜头收窄高分辨率拍照能力，避免超广角/前置在切输入时被旧的
     // high-resolution 配置挡住，导致 0.5× 看似选中却切不过去。
-    updatePhotoOutputCapabilities(for: device, position: targetPosition)
+    updatePhotoOutputCapabilities(for: device, position: position)
     if let oldInput = oldInput, session.inputs.contains(where: { $0 === oldInput }) {
       session.removeInput(oldInput)
     }
-    let added = session.canAddInput(newInput)
+    var added = session.canAddInput(newInput)
+    if !added {
+      // 新镜头不兼容 1080p 时先退回 high，保证 0.5× 至少能出画面。
+      session.sessionPreset = .high
+      added = session.canAddInput(newInput)
+    }
     if added {
       session.addInput(newInput)
       currentInput = newInput
       currentDevice = device
-      if let position = position {
-        currentPosition = position
+      currentPosition = position
+      if session.canSetSessionPreset(.hd1920x1080) {
+        session.sessionPreset = .hd1920x1080
       }
-      updatePhotoOutputCapabilities(for: device, position: position ?? currentPosition)
+      updatePhotoOutputCapabilities(for: device, position: position)
     } else {
       // 新镜头装不上时优先把旧输入原样装回；旧 input 失效就按旧设备重建。
       var restored = false
@@ -1127,9 +1176,14 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       if !restored {
         currentInput = nil
         currentDevice = nil
+      } else {
+        currentPosition = oldPosition
       }
       if let oldDevice = oldDevice {
         updatePhotoOutputCapabilities(for: oldDevice, position: oldPosition)
+      }
+      if session.canSetSessionPreset(oldPreset) {
+        session.sessionPreset = oldPreset
       }
     }
     session.commitConfiguration()
