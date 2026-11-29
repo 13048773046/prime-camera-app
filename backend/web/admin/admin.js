@@ -123,6 +123,7 @@
       $('footerDomain').textContent = domain || 'uosar.yosar.cloud';
       $('aiValue').textContent = 'DeepSeek · MAX';
       $('aiValue').title = 'deepseek-v4-pro / reasoning_effort=max';
+      $('visionValue').textContent = 'deepseek-flash';
 
       const [usage, events, health] = await Promise.allSettled([
         api('/usage'),
@@ -135,6 +136,7 @@
         const model = health.value.ai_model || 'deepseek-v4-pro';
         const effort = String(health.value.ai_reasoning_effort || 'max').toUpperCase();
         $('aiValue').textContent = `${model} · ${effort}`;
+        $('visionValue').textContent = health.value.ai_vision_model || 'deepseek-flash';
       }
     } catch (err) {
       toast(err.message || '总览加载失败');

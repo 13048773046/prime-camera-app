@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import re
 from typing import Any
@@ -163,3 +164,100 @@ async def persona_line(payload: dict[str, Any], settings: Settings) -> tuple[str
     except Exception:
         pass
     return fallback, "local"
+
+
+_VISION_SYSTEM = """你是 PRIME 相机的视觉构图分析器。只输出 JSON，不要 Markdown。
+字段：
+- subject：主体是什么，中文 10 个字以内；
+- subject_kind：person / object / group / animal / food / plant / scene 之一；
+- scene：portrait / still / landscape / general 之一；
+- subject_box：主体框 [x,y,w,h]，0-1 归一化，尽量紧贴主体；
+- confidence：0-1；
+- reason：一句中文构图观察。
+不要编造画面里没有的主体。"""
+
+
+def _vision_box(value: Any) -> list[float] | None:
+    if not isinstance(value, list) or len(value) != 4:
+        return None
+    try:
+        x, y, w, h = [float(v) for v in value]
+    except Exception:
+        return None
+    if w <= 0.01 or h <= 0.01:
+        return None
+    x, y = max(0.0, min(x, 1.0)), max(0.0, min(y, 1.0))
+    w, h = min(w, 1.0 - x), min(h, 1.0 - y)
+    if w < 0.02 or h < 0.02:
+        return None
+    return [round(x, 4), round(y, 4), round(w, 4), round(h, 4)]
+
+
+async def analyze_image_with_model(
+    data: bytes, settings: Settings, *, mime: str = "image/jpeg"
+) -> dict[str, Any] | None:
+    """Ask DeepSeek Flash to recognize the frame.
+
+    This is intentionally a separate model from `deepseek-v4-pro`: Pro has no
+    image input. The endpoint is for deep/semantic scans, not every camera
+    preview frame; on-device Vision keeps the per-frame tracking responsive.
+    """
+    if not settings.ai_api_key or not settings.ai_vision_model:
+        return None
+    encoded = base64.b64encode(data).decode()
+    messages = [
+        {"role": "system", "content": _VISION_SYSTEM},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "识别这张取景图，重点给出主体类别和主体框。"},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{mime};base64,{encoded}"},
+                },
+            ],
+        },
+    ]
+    body: dict[str, Any] = {
+        "model": settings.ai_vision_model,
+        "messages": messages,
+        "max_tokens": 2048,
+        "temperature": 0.1,
+        "reasoning_effort": settings.ai_reasoning_effort or "high",
+        "response_format": {"type": "json_object"},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=settings.ai_vision_timeout_seconds) as client:
+            resp = await client.post(
+                f"{settings.ai_api_base}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.ai_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=body,
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+        content = (payload.get("choices") or [{}])[0].get("message", {}).get("content", "") or ""
+        parsed = _extract_json(content)
+    except Exception:
+        return None
+    box = _vision_box(parsed.get("subject_box"))
+    if not box:
+        return None
+    kind = str(parsed.get("subject_kind") or "object").strip().lower()
+    if kind not in {"person", "object", "group", "animal", "food", "plant", "scene"}:
+        kind = "object"
+    scene = str(parsed.get("scene") or "general").strip().lower()
+    if scene not in {"portrait", "still", "landscape", "general"}:
+        scene = "general"
+    return {
+        "subject": str(parsed.get("subject") or "").strip()[:20],
+        "subject_kind": kind,
+        "scene": scene,
+        "subject_box": box,
+        "confidence": min(max(float(parsed.get("confidence") or 0.0), 0.0), 1.0),
+        "reason": str(parsed.get("reason") or "").strip()[:80],
+        "source": "deepseek-vision",
+        "model": settings.ai_vision_model,
+    }

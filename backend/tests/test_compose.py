@@ -143,3 +143,12 @@ def test_doka_v2_object_returns_zoom_ratio_and_crop():
     assert 1.0 <= zoom <= 5.0
     rect = d["SubAreaRectNorm"]
     assert rect["W"] > 0 and rect["H"] > 0
+
+
+def test_vision_endpoint_reports_unconfigured_model():
+    img = Image.new("RGB", (320, 240), color=(180, 170, 160))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    files = {"file": ("frame.jpg", buf.getvalue(), "image/jpeg")}
+    resp = client.post("/v1/vision/analyze", files=files)
+    assert resp.status_code == 503

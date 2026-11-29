@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from .ai_client import analyze_with_model, persona_line
+from .ai_client import analyze_image_with_model, analyze_with_model, persona_line
 from .config import get_settings
 from .doka import analyze_frame, make_plan, parse_box, render_templates
 from .geometry import decode_frame, rule_compose
@@ -97,6 +97,7 @@ async def health() -> HealthResponse:
         ai_configured=bool(settings.ai_api_key),
         version=store.get_setting("app_version", "0.4.5"),
         ai_model=settings.ai_model,
+        ai_vision_model=settings.ai_vision_model,
         ai_reasoning_effort=settings.ai_reasoning_effort,
     )
 
@@ -145,6 +146,34 @@ def _aspect_ratio(label: str) -> float:
         return 0.75
 
 
+def _image_mime(data: bytes) -> str:
+    if data.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data.startswith(b"GIF8"):
+        return "image/gif"
+    if data.startswith(b"RIFF") and b"WEBP" in data[:16]:
+        return "image/webp"
+    return "image/jpeg"
+
+
+@app.post("/v1/vision/analyze")
+async def vision_analyze(file: UploadFile = File(...)):
+    """DeepSeek Flash 图像识别接口，独立于 Doka 的 scan 契约。"""
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="空图片")
+    if len(raw) > settings.max_image_bytes:
+        raise HTTPException(status_code=413, detail="图片过大")
+    if not settings.ai_api_key:
+        raise HTTPException(status_code=503, detail="视觉模型未配置")
+    result = await analyze_image_with_model(raw, settings, mime=_image_mime(raw))
+    if not result:
+        raise HTTPException(status_code=502, detail="视觉模型没有返回有效结果")
+    return {"code": 0, "message": "ok", "data": result}
+
+
 @app.post("/v1/scan", response_model=ScanEnvelope)
 async def scan(
     request: Request,
@@ -165,6 +194,7 @@ async def scan(
     subject_kind: str = Form("person"),
     aspect: str = Form("3:4"),
     zoom: float = Form(1.0),
+    use_vision: bool = Form(False),
     tilt: float = Form(0.0),
     roll: float = Form(0.0),
     x_device_id: str | None = Header(default=None),
@@ -200,6 +230,17 @@ async def scan(
 
     scene = _scene_from(shoot_type, direction, comp_scene)
     subject = parse_box(subject_box)
+    vision_result = None
+    if use_vision:
+        vision_result = await analyze_image_with_model(raw, settings, mime=_image_mime(raw))
+        if vision_result:
+            # On-device Vision remains the per-frame box; the deep scan can
+            # supply a semantic label and a box when the client has none.
+            subject = subject or vision_result["subject_box"]
+            if subject_kind in {"", "person"}:
+                subject_kind = vision_result["subject_kind"]
+            if scene == "general":
+                scene = vision_result["scene"]
     # Use the client's Vision box first; fall back to a small skin/edge hint.
     plan = make_plan(
         metrics=metrics,
@@ -257,6 +298,9 @@ async def scan(
         SubAreaRectNorm=SubAreaRectModel(
             X=rect[0], Y=rect[1], W=rect[2], H=rect[3]
         ),
+        SubjectLabel=(vision_result or {}).get("subject", ""),
+        SubjectKind=subject_kind,
+        VisionSource="deepseek-vision" if vision_result else "",
     )
     return ScanEnvelope(code=0, message="ok", data=data)
 
@@ -304,6 +348,7 @@ async def doka_scan(request: Request, authorization: str | None = Header(default
         subject_kind=str(form.get("subject_kind", "person")),
         aspect=str(form.get("aspect", "3:4")),
         zoom=as_float("zoom", 1.0),
+        use_vision=str(form.get("use_vision", "0")).lower() in {"1", "true", "yes"},
         tilt=as_float("tilt", 0.0),
         roll=as_float("roll", 0.0),
         x_device_id=request.headers.get("x-device-id"),

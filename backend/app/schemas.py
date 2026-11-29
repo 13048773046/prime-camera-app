@@ -43,6 +43,7 @@ class HealthResponse(BaseModel):
     ai_configured: bool
     version: str = "0.1.0"
     ai_model: str = ""
+    ai_vision_model: str = ""
     ai_reasoning_effort: str = ""
 
 
@@ -75,6 +76,9 @@ class ScanData(BaseModel):
     AiCameraFilter: FilterModel | None = None
     AiCameraFilters: list[CameraFilterModel] = Field(default_factory=list)
     SubAreaRectNorm: SubAreaRectModel = Field(default_factory=SubAreaRectModel)
+    SubjectLabel: str = ""
+    SubjectKind: str = ""
+    VisionSource: str = ""
 
 
 class ScanEnvelope(BaseModel):

@@ -13,7 +13,9 @@ class Settings(BaseModel):
     ai_api_base: str = Field(default="https://api.deepseek.com")
     ai_api_key: str = Field(default="")
     ai_model: str = Field(default="deepseek-v4-pro")
+    ai_vision_model: str = Field(default="deepseek-flash")
     ai_timeout_seconds: float = 120.0
+    ai_vision_timeout_seconds: float = 120.0
     ai_max_tokens: int = 8192
     ai_temperature: float = 0.2
     ai_reasoning_effort: str = "max"
@@ -36,7 +38,9 @@ def get_settings() -> Settings:
         ai_api_base=environ.get("AI_API_BASE", "https://api.deepseek.com").rstrip("/"),
         ai_api_key=environ.get("AI_API_KEY", "").strip(),
         ai_model=environ.get("AI_MODEL", "deepseek-v4-pro"),
+        ai_vision_model=environ.get("AI_VISION_MODEL", "deepseek-flash"),
         ai_timeout_seconds=float(environ.get("AI_TIMEOUT_SECONDS", "120.0")),
+        ai_vision_timeout_seconds=float(environ.get("AI_VISION_TIMEOUT_SECONDS", "120.0")),
         ai_max_tokens=int(environ.get("AI_MAX_TOKENS", "8192")),
         ai_temperature=float(environ.get("AI_TEMPERATURE", "0.2")),
         ai_reasoning_effort=environ.get("AI_REASONING_EFFORT", "max"),
