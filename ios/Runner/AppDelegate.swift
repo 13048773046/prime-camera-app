@@ -36,6 +36,7 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   /// 手动实况：系统 Live Photo 只在 .photo 预设下可用，而预览走 1080p，
   /// 所以实况改成“快门起录 1.5s 的片段 + 静帧”自己配对写相册。
   private let movieOutput = AVCaptureMovieFileOutput()
+  private var movieOutputReady = false
   private var photoPicker: PrimePhotoPicker?
   /// 多次快门复用同一个 CIContext，避免每张都重新编译 Metal kernel 和缓存。
   private let ciContext = CIContext(options: nil)
@@ -540,6 +541,7 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     if session.canAddOutput(movieOutput) {
       movieOutput.movieFragmentInterval = .invalid
       session.addOutput(movieOutput)
+      movieOutputReady = true
     }
     updatePhotoOutputCapabilities(for: device, position: position)
 
@@ -1451,6 +1453,7 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       // 系统 Live Photo 只在 .photo 预设下可用；预览是 1080p，
       // 所以这里用 MovieFileOutput 从快门起录 1.5s，再和静帧配对。
       if livePhoto,
+         self.movieOutputReady,
          !self.photoOutput.isLivePhotoCaptureSupported,
          !self.movieOutput.isRecording {
         clip = self.startLiveClip()
