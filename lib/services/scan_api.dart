@@ -17,6 +17,9 @@ class ScanPlan {
     required this.subAreaSize,
     required this.filterName,
     this.templateUrl,
+    this.subjectLabel = '',
+    this.subjectKind = '',
+    this.visionSource = '',
   });
 
   /// `SubAreaRectNorm`：X/Y/W/H，相对完整取景画幅归一化。
@@ -27,6 +30,9 @@ class ScanPlan {
   final String subAreaSize;
   final String filterName;
   final String? templateUrl;
+  final String subjectLabel;
+  final String subjectKind;
+  final String visionSource;
 
   /// Doka 的 `ExifFocalLength` 实际被客户端当成变焦倍率使用（1.0/2.0/3.0…）。
   /// 我们后端历史上也发过 26/52 这类毫米值，这里把两种约定都归一化。
@@ -86,6 +92,9 @@ class ScanPlan {
       subAreaSize: data['SubAreaSize']?.toString() ?? '',
       filterName: filter['FilterName']?.toString() ?? '',
       templateUrl: data['PredictSubAreaPicURL']?.toString(),
+      subjectLabel: data['SubjectLabel']?.toString() ?? '',
+      subjectKind: data['SubjectKind']?.toString() ?? '',
+      visionSource: data['VisionSource']?.toString() ?? '',
     );
   }
 }
@@ -115,6 +124,7 @@ class ScanApi {
     String subjectKind = 'person',
     String aiFilterPreferences = '',
     String aspect = '3:4',
+    bool useVision = false,
   }) async {
     if (!enabled) return null;
     final uri = Uri.parse(
@@ -136,6 +146,7 @@ class ScanApi {
       ..fields['subject_kind'] = subjectKind
       ..fields['aspect'] = aspect
       ..fields['zoom'] = zoom.toStringAsFixed(2)
+      ..fields['use_vision'] = useVision ? '1' : '0'
       ..fields['tilt'] = tilt.toStringAsFixed(2)
       ..fields['roll'] = roll.toStringAsFixed(2);
     if (subjectBox != null && subjectBox.length == 4) {
@@ -145,7 +156,12 @@ class ScanApi {
       http.MultipartFile.fromBytes('file', jpeg, filename: 'frame.jpg'),
     );
     try {
-      final streamed = await request.send().timeout(const Duration(seconds: 4));
+      // DeepSeek Flash 识图比几何 scan 慢，首次深扫单独放宽超时；
+      // 后续实时帧仍走 4 秒，不拖住取景。
+      final timeout = useVision
+          ? const Duration(seconds: 15)
+          : const Duration(seconds: 4);
+      final streamed = await request.send().timeout(timeout);
       final response = await http.Response.fromStream(streamed);
       if (response.statusCode != 200) return null;
       final body = jsonDecode(response.body) as Map<String, dynamic>;

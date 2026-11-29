@@ -157,6 +157,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   final ScanApi _scanApi = ScanApi();
   Timer? _scanTimer;
   bool _scanInFlight = false;
+  bool _visionScanDone = false;
+  int _visionAttempts = 0;
   List<double>? _serverCrop;
   List<double>? _lockedSubjectBox;
   List<double>? _stableSubjectBox;
@@ -467,7 +469,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       }
       // 扫描请求还没回来时继续显示分析 HUD / 扫描动画；
       // 4 秒兜底，避免网络卡住后界面永远停在“分析中”。
-      _analyzeTimer = Timer(const Duration(milliseconds: 2200), () {
+      _analyzeTimer = Timer(const Duration(milliseconds: 2800), () {
         if (!mounted) return;
         setState(() => _analyzing = false);
         _showPrompt('请对准彩色圆环', '跟随引导线移动手机', 2200);
@@ -481,6 +483,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _scanTimer?.cancel();
     _serverCrop = null;
     _lastServerReason = '';
+    _visionScanDone = false;
+    _visionAttempts = 0;
     if (!_scanApi.enabled) return;
     _scanTimer = Timer(const Duration(milliseconds: 500), _scanCurrentFrame);
   }
@@ -526,6 +530,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     try {
       final jpeg = await _camera.capturePreviewJpeg();
       if (!mounted || jpeg == null) return;
+      final wantsVision = !_visionScanDone;
+      if (wantsVision) _visionAttempts++;
       final plan = await _scanApi.scan(
         jpeg: jpeg,
         scene: _scene.name,
@@ -541,10 +547,30 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
           'series': CameraPrefs.instance.preferredSeries,
         }),
         aspect: _ratio.label,
+        // 第一次 AI 构图优先让 DeepSeek Flash 看图；返回的类别/主体
+        // 直接接管场景判断，实时跟踪仍由端侧 Vision 负责。
+        useVision: wantsVision,
       );
       if (!mounted || plan == null) return;
       final rect = plan.cropRect;
       if (rect.length != 4 || rect[2] <= 0 || rect[3] <= 0) return;
+      final visionUsed = plan.visionSource == 'deepseek-vision';
+      if (visionUsed) {
+        _visionScanDone = true;
+        if (plan.subjectKind.isNotEmpty) {
+          _subjectKind = plan.subjectKind;
+          if (!_sceneLocked) {
+            final nextScene = plan.subjectKind == 'person'
+                ? SceneMode.portrait
+                : (plan.subjectKind == 'scene'
+                      ? SceneMode.landscape
+                      : SceneMode.general);
+            if (nextScene != _scene) {
+              setState(() => _scene = nextScene);
+            }
+          }
+        }
+      }
       setState(() {
         _serverCrop = rect;
         _recommendedFilterName = plan.filterName;
@@ -570,10 +596,24 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
           plan.reason.isNotEmpty &&
           plan.reason != _lastServerReason) {
         _lastServerReason = plan.reason;
-        _showPrompt('请对准彩色圆环', plan.reason, 2200);
+        final detail = plan.subjectLabel.isNotEmpty
+            ? '${plan.subjectLabel} · ${plan.reason}'
+            : plan.reason;
+        _showPrompt('请对准彩色圆环', detail, 2200);
       }
     } finally {
       _scanInFlight = false;
+      // DeepSeek Flash 偶发超时/失败时补一次；只补一次，避免拖住取景。
+      if (mounted &&
+          _composeEnabled &&
+          !_visionScanDone &&
+          _visionAttempts < 2) {
+        _scanTimer?.cancel();
+        _scanTimer = Timer(
+          const Duration(milliseconds: 1500),
+          _scanCurrentFrame,
+        );
+      }
     }
   }
 

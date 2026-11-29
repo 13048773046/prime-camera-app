@@ -28,4 +28,19 @@ void main() {
     expect(planWithFocal('abc').targetZoom, isNull);
     expect(planWithFocal('999').targetZoom, isNull);
   });
+
+  test('解析 DeepSeek 视觉识别结果', () {
+    final plan = ScanPlan.fromData(const {
+      'SubAreaRectNorm': {'X': 0.2, 'Y': 0.1, 'W': 0.6, 'H': 0.8},
+      'ExifFocalLength': '1.4',
+      'ComposeReason': '让主体占画面一半',
+      'SubjectLabel': '短发少女',
+      'SubjectKind': 'person',
+      'VisionSource': 'deepseek-vision',
+    });
+    expect(plan.subjectLabel, '短发少女');
+    expect(plan.subjectKind, 'person');
+    expect(plan.visionSource, 'deepseek-vision');
+    expect(plan.targetZoom, 1.4);
+  });
 }
