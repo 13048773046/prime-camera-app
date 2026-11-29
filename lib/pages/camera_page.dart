@@ -2919,11 +2919,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                     center: _quickCenter,
                     activeId: _filterId,
                     onSelect: (index) {
-                      if (index == _quickCenter) {
-                        _openFilterSheet();
-                        return;
+                      // 点侧卡 = 把它转到中间并套用；点中间卡 = 再套一次。
+                      if (index != _quickCenter) {
+                        setState(() => _quickCenter = index);
                       }
-                      setState(() => _quickCenter = index);
                       _applyFilterPreset(quick[index]);
                     },
                     onMore: _openFilterSheet,
