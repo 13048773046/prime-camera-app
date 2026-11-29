@@ -316,6 +316,30 @@ class _GalleryPageState extends State<GalleryPage> {
                 fit: StackFit.expand,
                 children: [
                   buildPhotoImage(path),
+                  if (hasLiveMovie(path))
+                    Positioned(
+                      left: 5,
+                      bottom: 5,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(4, 2, 5, 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0x99000000),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: const Color(0x33FFFFFF), width: 0.6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(Icons.motion_photos_on_rounded, size: 8, color: Color(0xFFFFD76A)),
+                            SizedBox(width: 2),
+                            Text(
+                              '实况',
+                              style: TextStyle(fontSize: 7.5, height: 1, color: Colors.white, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   if (_selecting)
                     Positioned(
                       right: 6,
@@ -450,6 +474,24 @@ class _PhotoPreview extends StatelessWidget {
         child: Stack(
           children: [
             Center(child: buildPhotoImage(path, fit: BoxFit.contain)),
+            if (hasLiveMovie(path))
+              Center(
+                child: GestureDetector(
+                  onTap: () => camera?.playMovie(liveMovieFor(path)),
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    width: 62,
+                    height: 62,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xB3000000),
+                      border: Border.all(color: const Color(0x4DFFFFFF), width: 1),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(Icons.play_arrow_rounded, size: 30, color: Colors.white),
+                  ),
+                ),
+              ),
             Positioned(
               top: 8,
               left: 12,

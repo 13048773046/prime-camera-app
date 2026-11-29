@@ -281,6 +281,18 @@ class CameraService {
     }
   }
 
+  /// 实况回放：交给原生 AVPlayerViewController 全屏播放配对片段。
+  Future<bool> playMovie(String path) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('playMovie', {'path': path});
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   Future<String?> editPhoto({
     required String path,
     String filter = 'none',

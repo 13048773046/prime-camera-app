@@ -41,3 +41,23 @@ DateTime? photoModified(String path) {
     return null;
   }
 }
+
+/// 原生把实况的动态片段留在 `PRIME/LIVE/<同名>.mov`，成片与相册据此判断。
+String liveMovieFor(String photoPath) {
+  final slash = photoPath.lastIndexOf('/');
+  if (slash < 0) return '';
+  final dir = photoPath.substring(0, slash);
+  final name = photoPath.substring(slash + 1);
+  final dot = name.lastIndexOf('.');
+  final base = dot > 0 ? name.substring(0, dot) : name;
+  return '$dir/LIVE/$base.mov';
+}
+
+bool hasLiveMovie(String photoPath) {
+  if (photoPath.isEmpty) return false;
+  try {
+    return File(liveMovieFor(photoPath)).existsSync();
+  } catch (_) {
+    return false;
+  }
+}

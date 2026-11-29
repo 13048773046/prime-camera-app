@@ -1,4 +1,4 @@
-# Doka 1.3.20 动画 1:1 对照（PRIME v0.9.0）
+# Doka 1.3.20 动画 1:1 对照（PRIME v0.9.1）
 
 依据：`analysis/doka/jadx_full/sources/com/ydgn/doka/`
 （`ZoomDialView`、`CameraZoomController`、`TabBarView`、`CameraMaskView`、
@@ -33,15 +33,17 @@
 | 主体框 | #FFD76A、2.5dp、18dp 角长、8 个可拖点 | `SubjectBoxEditor` |
 | 曝光滑杆 | 22×154dp、0–100、默认 50 | `_ExposureBar` |
 | 扫描/映射 Lottie | `lottie_scanning` / `lottie_mapping` | 同素材 |
+| AI 滤镜三卡 | 100×60 容器、50dp 卡；侧卡 ±20dp / ±30° / 0.92 / alpha .54；旧卡 270ms 减速滑出，新卡 70ms 后 380ms 减速入场；更多钮 32dp，100ms 后 250ms 淡入、收起 250ms 滑出 | `AiQuickSwitchCards` 按同参数实现，挂在功能行滤镜位 |
+| 三卡数据 | 服务端一次给主推 + 同风格两张 | `/v1/scan` 新增 `AiCameraFilters` 三条，客户端优先使用 |
+| 实况照片 | 拍照带 1.5s 动态，系统相册存 Live Photo | 原生 `isLivePhotoCaptureEnabled` + 配对视频写相册；沙盒 `PRIME/LIVE` 留片段，成片页/相册显示“实况”并可全屏回放 |
 
 ## 还没 1:1 的项（按优先级）
 
 | 项 | Doka 行为 | 现状 / 原因 |
 |---|---|---|
-| AI 滤镜三卡快捷切换 | 旧卡 270ms 淡出+缩小+位移+rotationY；新卡延迟 70ms、380ms 进入；“更多”250ms | 结构已留位，下一批做 |
 | 三 Tab 常驻 | 相机 Fragment 不销毁，Tab 切换只换内容 | 现在是滑块 300ms + 推页，返回复位；需要重构为 IndexedStack 外壳 |
 | 快门闪白 | `viewShutterFlash` 快速 alpha 闪白 | 有意不做全屏白闪（会盖住取景），保留声音+触感 |
-| 实况照片 | 1.5s 动态管线、机型能力判断 | 开关与参数已接通，真实动态封装依赖原生管线 |
+| 实况照片（机型能力） | 不支持实况的机型自动降级为静帧 | 原生会判断 `isLivePhotoCaptureSupported`，不支持时只拍静帧 |
 | RAW/DNG | `save_raw` 开关 + 多帧管线 | 依赖原生 DNG 输出，未接 |
 | 微信分享气泡 | 好友/朋友圈/其他三气泡 | 现在走系统分享面板 |
 | 安全环境拦截 | 5s 倒计时、签名/root/代理检测 | 未做（服务端开关 + 客户端检测） |

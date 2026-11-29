@@ -22,6 +22,7 @@ import '../widgets/zoom_dial.dart';
 import '../widgets/guide_ring.dart';
 import '../widgets/level_gauge.dart';
 import '../widgets/doka_ai_overlay.dart';
+import '../widgets/ai_quick_switch.dart';
 import 'gallery_page.dart';
 import 'mine_page.dart';
 import 'result_page.dart';
@@ -224,6 +225,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   String _filterId = 'none';
   String _recommendedFilterName = '';
   String _recommendedFilterId = 'none';
+  int _quickCenter = 0;
+  String _quickForId = 'none';
+  List<ScanFilterOption> _filterCandidates = const <ScanFilterOption>[];
   final List<String> _recentPhotos = [];
   int _lastGuidanceTs = 0;
   int _lastFrameTs = 0;
@@ -667,6 +671,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         if (plan.subjectLabel.isNotEmpty) _subjectName = plan.subjectLabel;
         _recommendedFilterName = plan.filterName;
         _recommendedFilterId = plan.effectiveFilterId;
+        _filterCandidates = plan.filterCandidates;
+        if (_quickForId != plan.effectiveFilterId) {
+          _quickForId = plan.effectiveFilterId;
+          _quickCenter = 0;
+        }
         _aiMoveHint = moveLine;
         _liveCue = moveLine;
       });
@@ -2053,12 +2062,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                                     ),
                                   ),
                                 ),
-                                if (_guide != null && !_analyzing)
-                                  Positioned(
-                                    right: 10,
-                                    bottom: 10,
-                                    child: _buildAiFilterEntry(),
-                                  ),
                               ],
                             ),
                           ),
@@ -2660,63 +2663,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     return ((v * 10) + 0.001).floor() / 10;
   }
 
-  Widget _buildAiFilterEntry() {
-    final hasRecommendation =
-        _recommendedFilterId != 'none' && _recommendedFilterId.isNotEmpty;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        GestureDetector(
-          onTap: _openFilterSheet,
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: const Color(0x66000000),
-              border: Border.all(color: const Color(0x33FFFFFF), width: 1),
-            ),
-            alignment: Alignment.center,
-            child: _dokaAssetIcon(
-              'ic_ai_filter_recom',
-              size: 24,
-              tintWhite: false,
-            ),
-          ),
-        ),
-        // Doka `ivAiFilterEntryCloseBadge`：13dp 深色小圆，点掉 AI 推荐。
-        if (hasRecommendation)
-          Positioned(
-            right: -2,
-            top: -2,
-            child: GestureDetector(
-              onTap: _dismissAiRecommendation,
-              behavior: HitTestBehavior.opaque,
-              child: Container(
-                width: 13,
-                height: 13,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF12161C),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.close_rounded,
-                  size: 9,
-                  color: Colors.white70,
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
   void _dismissAiRecommendation() {
     setState(() {
       _recommendedFilterId = 'none';
       _recommendedFilterName = '';
+      _quickForId = 'none';
+      _quickCenter = 0;
+      _filterCandidates = const <ScanFilterOption>[];
       _showAiFilterTip = false;
     });
     _aiFilterTipTimer?.cancel();
@@ -2892,65 +2845,165 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   /// Doka `cameraFunction`：96dp 高、左右 10dp、底部 12dp；
   /// 滤镜 60、快门 70、AI 扫描切换 60，分布在 25% / 50% / 75%。
+  /// AI 有推荐时，滤镜位上叠 100×60 的三张推荐卡（右侧跟 32dp“更多”圆钮）。
   Widget _buildDokaFunctionRow() {
     final composing = _analyzing || _guide != null;
+    final quick = composing ? const <FilterPreset>[] : _quickSwitchFilters;
     return Container(
       height: 96,
       margin: const EdgeInsets.fromLTRB(10, 0, 10, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Center(
-              child: GestureDetector(
-                onTap: _openFilterSheet,
-                behavior: HitTestBehavior.opaque,
-                child: _buildFilterThumb(),
-              ),
-            ),
-          ),
-          Expanded(child: Center(child: _buildShutterButton())),
-          Expanded(
-            child: Center(
-              child: GestureDetector(
-                key: const ValueKey('ai-compose'),
-                onTap: _analyzing || composing ? _exitCompose : _startAi,
-                behavior: HitTestBehavior.opaque,
-                child: SizedBox(
-                  width: 60,
-                  height: 64,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _dokaAssetIcon(
-                        composing ? 'ic_close' : 'ic_ai_scan',
-                        size: 28,
-                      ),
-                      if (composing) ...[
-                        const SizedBox(height: 5),
-                        const Text(
-                          '取消',
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1,
-                            color: Colors.white,
-                            fontWeight: FontWeight.w400,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final cell = constraints.maxWidth / 3;
+          final clusterLeft = (cell - 100) / 2;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Center(
+                      child: quick.isEmpty
+                          ? GestureDetector(
+                              onTap: _openFilterSheet,
+                              behavior: HitTestBehavior.opaque,
+                              child: _buildFilterThumb(),
+                            )
+                          : const SizedBox(width: 100, height: 60),
+                    ),
+                  ),
+                  Expanded(child: Center(child: _buildShutterButton())),
+                  Expanded(
+                    child: Center(
+                      child: GestureDetector(
+                        key: const ValueKey('ai-compose'),
+                        onTap: _analyzing || composing ? _exitCompose : _startAi,
+                        behavior: HitTestBehavior.opaque,
+                        child: SizedBox(
+                          width: 60,
+                          height: 64,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _dokaAssetIcon(
+                                composing ? 'ic_close' : 'ic_ai_scan',
+                                size: 28,
+                              ),
+                              if (composing) ...[
+                                const SizedBox(height: 5),
+                                const Text(
+                                  '取消',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    height: 1,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                      ],
-                    ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (quick.isNotEmpty) ...[
+                Positioned(
+                  left: clusterLeft,
+                  top: 18,
+                  child: AiQuickSwitchCards(
+                    items: quick,
+                    center: _quickCenter,
+                    activeId: _filterId,
+                    onSelect: (index) {
+                      if (index == _quickCenter) {
+                        _openFilterSheet();
+                        return;
+                      }
+                      setState(() => _quickCenter = index);
+                      _applyFilterPreset(quick[index]);
+                    },
+                    onMore: _openFilterSheet,
                   ),
                 ),
-              ),
-            ),
-          ),
-        ],
+                Positioned(
+                  left: clusterLeft + 100 + 6,
+                  top: 32,
+                  child: AiQuickSwitchMoreButton(onTap: _openFilterSheet),
+                ),
+                Positioned(
+                  left: clusterLeft + 100 - 7,
+                  top: 11,
+                  child: GestureDetector(
+                    onTap: _dismissAiRecommendation,
+                    behavior: HitTestBehavior.opaque,
+                    child: Container(
+                      width: 13,
+                      height: 13,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF12161C),
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.close_rounded,
+                        size: 9,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
 
-  /// Doka `cameraFilter` 的 60dp 滤镜缩略图：当前滤镜渲染后的小图 +
-  /// 左上角两行白色滤镜名，不再是单独的“无滤镜”相机图标。
+  /// Doka `aiQuickSwitchFilters()`：主推 + 同风格两张，固定三张。
+  /// 服务端 `/v1/scan` 的 `AiCameraFilters` 已经给齐三张时直接用，
+  /// 老服务端没有这个字段就按同类别补齐。
+  List<FilterPreset> get _quickSwitchFilters {
+    if (_filterCandidates.length >= 3) {
+      final server = <FilterPreset>[];
+      for (final item in _filterCandidates) {
+        final preset = filterById(item.id);
+        if (item.id != 'none' && preset.id == 'none') continue;
+        if (server.any((p) => p.id == preset.id)) continue;
+        server.add(preset);
+      }
+      if (server.length >= 3) {
+        final rec = filterById(_recommendedFilterId);
+        final ordered = <FilterPreset>[
+          if (server.any((p) => p.id == rec.id)) rec,
+          ...server.where((p) => p.id != rec.id),
+        ];
+        return ordered.take(3).toList();
+      }
+    }
+    if (_recommendedFilterId == 'none' || _recommendedFilterId.isEmpty) {
+      return const <FilterPreset>[];
+    }
+    final rec = filterById(_recommendedFilterId);
+    if (rec.id == 'none') return const <FilterPreset>[];
+    final out = <FilterPreset>[rec];
+    for (final f in filtersByCategory(rec.category)) {
+      if (out.length >= 3) break;
+      if (f.id == 'none' || out.any((p) => p.id == f.id)) continue;
+      out.add(f);
+    }
+    for (final f in dokaFilters) {
+      if (out.length >= 3) break;
+      if (f.id == 'none' || out.any((p) => p.id == f.id)) continue;
+      out.add(f);
+    }
+    return out;
+  }
+
   Widget _buildFilterThumb() {
     final name = _activeFilter.id == 'none' ? '原片' : _activeFilter.name;
     final words = name.replaceAll(' ', '\n');

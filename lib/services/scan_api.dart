@@ -8,6 +8,19 @@ import 'package:http/http.dart' as http;
 /// 服务端契约来自对 Doka 1.3.20 的反编译：
 /// `POST ai_camera/v2`（multipart）→ `BaseRespEntity<CameraData>`。
 /// 客户端只消费真正会用到的字段，其余字段保留在 [raw] 里。
+/// 服务端 `AiCameraFilters` 的一张滤镜卡：主推 + 同风格备选。
+class ScanFilterOption {
+  const ScanFilterOption({
+    required this.id,
+    required this.name,
+    this.reason = '',
+  });
+
+  final String id;
+  final String name;
+  final String reason;
+}
+
 class ScanPlan {
   const ScanPlan({
     required this.cropRect,
@@ -22,6 +35,7 @@ class ScanPlan {
     this.visionSource = '',
     this.filterId = 'none',
     this.filterReason = '',
+    this.filterCandidates = const <ScanFilterOption>[],
     this.moveDirection = 'hold',
     this.moveSide = 'hold',
     this.moveSteps = 0,
@@ -55,6 +69,7 @@ class ScanPlan {
   final String visionSource;
   final String filterId;
   final String filterReason;
+  final List<ScanFilterOption> filterCandidates;
   final String moveDirection;
   final String moveSide;
   final int moveSteps;
@@ -152,6 +167,21 @@ class ScanPlan {
       filterId: (data['FilterId'] ?? filter['FilterId'])?.toString() ?? 'none',
       filterReason:
           (data['FilterReason'] ?? filter['Reason'])?.toString() ?? '',
+      filterCandidates: () {
+        final raw = data['AiCameraFilters'];
+        if (raw is! List) return const <ScanFilterOption>[];
+        return raw
+            .whereType<Map>()
+            .map(
+              (item) => ScanFilterOption(
+                id: item['FilterId']?.toString() ?? '',
+                name: item['FilterName']?.toString() ?? '',
+                reason: item['Reason']?.toString() ?? '',
+              ),
+            )
+            .where((item) => item.id.isNotEmpty)
+            .toList();
+      }(),
       moveDirection: data['MoveDirection']?.toString() ?? 'hold',
       moveSide: data['MoveSide']?.toString() ?? 'hold',
       moveSteps: (data['MoveSteps'] as num?)?.toInt() ?? 0,

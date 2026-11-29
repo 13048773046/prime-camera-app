@@ -58,6 +58,13 @@ class _ResultPageState extends State<ResultPage> {
     await widget.onShare?.call();
   }
 
+  Future<void> _playLive() async {
+    final path = _path;
+    final camera = widget.camera;
+    if (path == null || camera == null) return;
+    await camera.playMovie(liveMovieFor(path));
+  }
+
   Future<void> _edit() async {
     final path = _path;
     if (path == null || path.isEmpty) return;
@@ -163,6 +170,34 @@ class _ResultPageState extends State<ResultPage> {
         fit: StackFit.expand,
         children: [
           buildPhotoImage(_path),
+          if (_path != null && hasLiveMovie(_path!))
+            Positioned(
+              left: 12,
+              top: 12,
+              child: GestureDetector(
+                onTap: _playLive,
+                behavior: HitTestBehavior.opaque,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(7, 3, 9, 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xB3000000),
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: const Color(0x33FFFFFF), width: 0.8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.motion_photos_on_rounded, size: 11, color: Color(0xFFFFD76A)),
+                      SizedBox(width: 4),
+                      Text(
+                        '实况',
+                        style: TextStyle(fontSize: 10, height: 1, color: Colors.white, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           const Positioned(
             left: 12,
             bottom: 12,

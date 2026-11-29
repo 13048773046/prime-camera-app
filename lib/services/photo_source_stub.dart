@@ -6,3 +6,7 @@ Widget buildPhotoImage(String? path, {BoxFit fit = BoxFit.cover}) {
 }
 
 DateTime? photoModified(String path) => null;
+
+String liveMovieFor(String photoPath) => '';
+
+bool hasLiveMovie(String photoPath) => false;

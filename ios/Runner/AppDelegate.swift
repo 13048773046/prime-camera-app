@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import CoreImage
 import CoreMedia
 import CoreMotion
@@ -287,6 +288,9 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       )
     case "deletePhoto":
       deletePhoto(call: call, result: result)
+    case "playMovie":
+      let path = (call.arguments as? [String: Any])?["path"] as? String ?? ""
+      playMovie(path: path, result: result)
     case "shareFiles":
       shareFiles(call: call, result: result)
     default:
@@ -1389,7 +1393,25 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         do {
           try finalData.write(to: url, options: .atomic)
           if let movie = movie {
-            self.saveLivePhoto(data: finalData, movieURL: movie)
+            // 留一份动态片段在 App 沙盒里，供成片页/相册回放；
+            // 系统相册那份仍然按 Live Photo（照片 + 配对视频）写入。
+            let liveDir = dir.appendingPathComponent("LIVE", isDirectory: true)
+            try? FileManager.default.createDirectory(
+              at: liveDir, withIntermediateDirectories: true
+            )
+            let liveURL = liveDir.appendingPathComponent(
+              url.deletingPathExtension().lastPathComponent + ".mov"
+            )
+            try? FileManager.default.removeItem(at: liveURL)
+            if (try? FileManager.default.copyItem(at: movie, to: liveURL)) != nil {
+              self.saveLivePhoto(
+                data: finalData, movieURL: liveURL, cleanupURL: movie
+              )
+            } else {
+              self.saveLivePhoto(
+                data: finalData, movieURL: movie, cleanupURL: movie
+              )
+            }
           }
           DispatchQueue.main.async { result(url.path) }
         } catch {
@@ -1796,6 +1818,12 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     }
     do {
       try FileManager.default.removeItem(atPath: path)
+      // 实况成片连带删掉配对视频，避免 LIVE 目录越积越多。
+      let url = URL(fileURLWithPath: path)
+      let liveURL = url.deletingLastPathComponent()
+        .appendingPathComponent("LIVE", isDirectory: true)
+        .appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".mov")
+      try? FileManager.default.removeItem(at: liveURL)
       result(true)
     } catch {
       result(false)
@@ -1826,16 +1854,45 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     controller.present(activity, animated: true) { result(true) }
   }
 
-  private func saveLivePhoto(data: Data, movieURL: URL) {
+  private func saveLivePhoto(
+    data: Data,
+    movieURL: URL,
+    cleanupURL: URL? = nil
+  ) {
     PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-      guard status == .authorized || status == .limited else { return }
+      guard status == .authorized || status == .limited else {
+        if let cleanupURL = cleanupURL {
+          try? FileManager.default.removeItem(at: cleanupURL)
+        }
+        return
+      }
       PHPhotoLibrary.shared().performChanges {
         let request = PHAssetCreationRequest.forAsset()
         request.addResource(with: .photo, data: data, options: nil)
         request.addResource(with: .pairedVideo, fileURL: movieURL, options: nil)
       } completionHandler: { _, _ in
-        try? FileManager.default.removeItem(at: movieURL)
+        if let cleanupURL = cleanupURL {
+          try? FileManager.default.removeItem(at: cleanupURL)
+        }
       }
+    }
+  }
+
+  /// 实况回放：用系统 AVPlayer 全屏播配对视频，不引第三方播放器依赖。
+  private func playMovie(path: String, result: @escaping FlutterResult) {
+    guard FileManager.default.fileExists(atPath: path),
+          let controller = PrimeCameraHost.topViewController() else {
+      result(false)
+      return
+    }
+    let item = AVPlayerItem(url: URL(fileURLWithPath: path))
+    let player = AVPlayer(playerItem: item)
+    let playerController = AVPlayerViewController()
+    playerController.player = player
+    playerController.modalPresentationStyle = .fullScreen
+    controller.present(playerController, animated: true) {
+      player.play()
+      result(true)
     }
   }
 

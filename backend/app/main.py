@@ -294,6 +294,19 @@ async def scan(
             Reason=guide["FilterReason"],
         )
     ]
+    # 三卡快捷切换：主推之外再给两张同风格备选，客户端不需要自己猜。
+    for alt in guide.get("FilterAlternates", []):
+        if len(filters) >= 3:
+            break
+        if any(f.FilterId == alt["id"] for f in filters):
+            continue
+        filters.append(
+            CameraFilterModel(
+                FilterName=alt["name"],
+                FilterId=alt["id"],
+                Reason=alt["reason"],
+            )
+        )
 
     data = ScanData(
         ExifFocalLength=f"{plan['recommended_zoom']:.2f}",
