@@ -233,7 +233,9 @@ async def scan(
     subject = parse_box(subject_box)
     vision_result = None
     if use_vision:
-        vision_result = await analyze_image_with_model(raw, settings, mime=_image_mime(raw))
+        vision_result = await analyze_image_with_model(
+            raw, settings, mime=_image_mime(raw), focus_box=subject
+        )
         if vision_result:
             # On-device Vision remains the per-frame box; the deep scan can
             # supply a semantic label and a box when the client has none.

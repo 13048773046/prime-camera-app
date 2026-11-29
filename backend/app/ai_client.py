@@ -194,7 +194,11 @@ def _vision_box(value: Any) -> list[float] | None:
 
 
 async def analyze_image_with_model(
-    data: bytes, settings: Settings, *, mime: str = "image/jpeg"
+    data: bytes,
+    settings: Settings,
+    *,
+    mime: str = "image/jpeg",
+    focus_box: list[float] | None = None,
 ) -> dict[str, Any] | None:
     """Ask DeepSeek Flash to recognize the frame.
 
@@ -205,12 +209,21 @@ async def analyze_image_with_model(
     if not settings.ai_api_key or not settings.ai_vision_model:
         return None
     encoded = base64.b64encode(data).decode()
+    ask = "识别这张取景图，重点给出主体类别和主体框。"
+    if focus_box:
+        # 用户长按指定过主体：让模型只描述这个框里的人/物，
+        # 否则多人画面它会按“最显眼”重新挑一个，和用户选的对不上。
+        ask += (
+            " 用户已指定主体在归一化框 "
+            + json.dumps([round(float(v), 4) for v in focus_box])
+            + " 内，请只描述这个框内的主体，subject_box 贴紧它，不要换成画面里其他人。"
+        )
     messages = [
         {"role": "system", "content": _VISION_SYSTEM},
         {
             "role": "user",
             "content": [
-                {"type": "text", "text": "识别这张取景图，重点给出主体类别和主体框。"},
+                {"type": "text", "text": ask},
                 {
                     "type": "image_url",
                     "image_url": {"url": f"data:{mime};base64,{encoded}"},

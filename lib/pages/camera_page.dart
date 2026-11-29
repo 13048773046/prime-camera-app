@@ -183,7 +183,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   int _aiRunId = 0;
   String _aiMoveHint = '';
   String _liveCue = '';
+  String _pendingCue = '';
+  int _pendingCueCount = 0;
   String _subjectName = '';
+  bool _subjectCoachShown = false;
+  bool _offersPending = false;
   List<List<double>> _lastCandidates = const [];
   // 目标主体应该落位的位置（完整取景画幅）。默认值只是兜底，
   // 服务端 scan 返回后立刻替换成同一份目标框，避免两套目标打架。
@@ -501,6 +505,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _aiMoveHint = '';
     _liveCue = '';
     _subjectName = '';
+    _subjectCoachShown = false;
+    _offersPending = false;
     _lastCandidates = const [];
     _serverZoomAt = null;
     _serverTargetZoom = null;
@@ -660,6 +666,16 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         _aiMoveHint = moveLine;
         _liveCue = moveLine;
       });
+      if (!_subjectCoachShown && plan.subjectLabel.isNotEmpty) {
+        _subjectCoachShown = true;
+        // 只提示一次：告诉用户“AI 现在认的是谁”，以及不对时怎么换，
+        // 避免长按选主体这个入口藏着没人知道。
+        _showPrompt(
+          '主体：${plan.subjectLabel}',
+          '长按画面任意位置，可换成你要拍的人或物',
+          4200,
+        );
+      }
       // 文本模型异步改写口令，先让本地/视觉结果立刻可用。
       unawaited(_polishPersonaLine(plan, runId));
       // Doka 在 scan 返回后用 ExifFocalLength 做 1s 动画变焦；
@@ -747,7 +763,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         ),
       );
     }
-    _showNextAiOffer();
+    // 建议先攒着，等用户站到合适位置再一次性确认，别在走位途中弹窗挡取景。
+    if (_aiOffers.isNotEmpty) _offersPending = true;
   }
 
   Future<void> _showNextAiOffer() async {
@@ -759,6 +776,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       return;
     }
     _aiOfferShowing = true;
+    _offersPending = false;
     final offers = List<_AiOffer>.of(_aiOffers);
     _aiOffers.clear();
     final accepted = await showModalBottomSheet<Set<String>>(
@@ -806,10 +824,18 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     }
     if (_aiOffers.isNotEmpty && mounted) {
       Timer(const Duration(milliseconds: 900), _showNextAiOffer);
+      return;
     }
+    // 面板关掉时如果已经对齐，接着走自动拍照，不让用户白等。
+    if (_aligned) _updateAutoCapture(true);
   }
 
   void _updateAutoCapture(bool ready) {
+    if (_serverCrop == null) {
+      // 方案还没到，先不自动拍。
+      _autoCaptureTimer?.cancel();
+      return;
+    }
     if (!ready ||
         !CameraPrefs.instance.aiAutoCapture ||
         !_composeEnabled ||
@@ -975,7 +1001,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     );
     final newlyAligned = guide.confidence > 0 && _isAlignedGuide(guide);
     final confirm = CameraPrefs.instance.alignmentConfirm;
-    final cue = _liveCueFor(guide, frame);
+    // 目标框还没回来之前先按服务端那句口令走，别拿本地默认目标乱指挥。
+    final planReady = _serverCrop != null && _serverCrop!.length == 4;
+    final cue = planReady ? _liveCueFor(guide, frame) : '';
     setState(() {
       _guide = guide;
       if (guide.confidence > 0 || guide.subjectBox.length == 4) {
@@ -983,7 +1011,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       }
       _alignProgress = newlyAligned ? 1.0 : guide.progress;
       if (!newlyAligned) _aligned = false;
-      if (cue.isNotEmpty) _liveCue = cue;
+      if (cue.isNotEmpty) _considerCue(cue);
     });
 
     // 动作识别仍保留给调试/辅助信息，但不再用 Doka 没有的“动作 chip”打扰取景。
@@ -1005,7 +1033,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         if (!mounted) return;
         if (_guide != null && _isAlignedGuide(_guide!)) {
           setState(() => _aligned = true);
-          _updateAutoCapture(true);
+          if (_offersPending) {
+            unawaited(_showNextAiOffer());
+          } else {
+            _updateAutoCapture(true);
+          }
         }
       });
     } else if (!confirm) {
@@ -1084,6 +1116,27 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   /// 实时口令：每一帧都用「当前主体框 vs 服务端同一份目标框」重算。
   /// 用户挪动后口令会跟着变成“半步 / 半步都不用”，而不是一直重复第一次的走位。
+  /// 口令要稳：新口令连续出现两次（约 0.5 秒）才替换，避免在阈值边缘
+  /// “向左半步 / 保持住”来回闪。
+  void _considerCue(String cue) {
+    if (cue == _liveCue) {
+      _pendingCue = '';
+      _pendingCueCount = 0;
+      return;
+    }
+    if (cue == _pendingCue) {
+      _pendingCueCount++;
+    } else {
+      _pendingCue = cue;
+      _pendingCueCount = 1;
+    }
+    if (_pendingCueCount >= 2) {
+      _liveCue = cue;
+      _pendingCue = '';
+      _pendingCueCount = 0;
+    }
+  }
+
   String _liveCueFor(ComposeResult guide, GuidanceFrame frame) {
     final box = guide.subjectBox;
     if (box.length != 4 || guide.confidence <= 0.05) return '';
@@ -1092,9 +1145,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     final roll = frame.roll;
     final targetH = _targetH.clamp(0.18, 0.8);
     final fovDeg = frame.hfov <= 1 ? 60.0 : frame.hfov.clamp(28.0, 100.0);
-    // 主体到镜头的估算距离与主体处的画面实际宽度，用来把归一化偏移
-    // 换成用户听得懂的“半步 / 两步 / 约 1.2 米”。
-    final distance = (1.75 * targetH / subjectH).clamp(0.4, 9.0);
+    // 按“一个成年人约 1.7 米、1× 约 26mm”折算：主体高度每占满 100%，
+    // 距离约 1.28 米；变焦后按倍率线性放大。之前用固定 1.75 米常数，
+    // 近处严重低估距离，用户按口令走了却一直不达标。
+    final scale = 1.28 * _zoom.clamp(0.5, 3.0);
+    final distance = (scale / subjectH).clamp(0.35, 12.0);
     final frameWidth = 2 * distance * math.tan(fovDeg * math.pi / 360);
 
     final dx = cx - _targetCx;
@@ -1102,15 +1157,17 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       final dir = dx > 0 ? '向右' : '向左';
       final meters = dx.abs() * frameWidth;
       if (meters < 0.45) return '$dir半步';
-      final steps = (meters / 0.65).round().clamp(1, 3);
+      final steps = (meters / 0.65).round().clamp(1, 4);
       return '$dir$steps步';
     }
     final ratio = subjectH / targetH;
-    if ((ratio - 1).abs() > 0.14) {
-      final amount = (distance * (1 - ratio)).abs();
-      final text = amount < 0.5
+    if ((ratio - 1).abs() > 0.12) {
+      // 从当前距离走到目标距离的差值，而不是“当前距离 × 比例差”，
+      // 否则主体越远，给出的米数越偏小。
+      final amount = (scale * (1 / targetH - 1 / subjectH)).abs();
+      final text = amount < 0.35
           ? '半步'
-          : '约 ${amount.toStringAsFixed(1)} 米';
+          : '约 ${amount.clamp(0.4, 3.5).toStringAsFixed(1)} 米';
       return ratio < 1 ? '向前$text' : '后退$text';
     }
     if (roll.abs() > 2.5) {
@@ -1354,6 +1411,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _aiOfferShowing = false;
     setState(() {
       _composeEnabled = false;
+      _offersPending = false;
       _analyzing = false;
       _guide = null;
       _lockedSubjectBox = null;
