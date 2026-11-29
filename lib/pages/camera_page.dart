@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/camera_service.dart';
+import '../services/photo_source_stub.dart'
+    if (dart.library.io) '../services/photo_source_io.dart';
 import '../services/compose_api.dart';
 import '../services/scan_api.dart';
 import '../services/guidance.dart';
@@ -154,6 +156,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   double _zoomAtScaleStart = 1.0;
   bool _zoomDialOpen = false;
   bool _zoomDialFading = false;
+  int _tabIndex = 0;
   Timer? _zoomDialTimer;
   Timer? _zoomSendTimer;
   double? _pendingZoom;
@@ -1646,8 +1649,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     }
   }
 
-  void _openGallery() {
-    Navigator.of(context).push(
+  Future<void> _openGallery() async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => GalleryPage(
           photos: List<String>.of(_recentPhotos),
@@ -1658,8 +1661,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     );
   }
 
-  void _openMine() {
-    Navigator.of(context).push(
+  Future<void> _openMine() async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MinePage(
           photoCount: _recentPhotos.length,
@@ -2088,7 +2091,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                 ),
               ),
               _buildDokaFunctionRow(),
-              const SizedBox(height: 70),
+              SizedBox(
+                height: 70,
+                child: Center(child: _buildTabBar()),
+              ),
             ],
           );
         },
@@ -2105,6 +2111,112 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     });
     _showPrompt('构图方案 ${_planIndex + 1}', '跟随引导线对准新的目标环', 1600);
     if (!_live && _status == CameraStatus.demo) _startCommandCycle();
+  }
+
+  // ------------------------------------------------------------------ tabs
+
+  /// Doka `TabBarView`：310×52、#4D000000 底 + 50% 白描边 30dp 圆角；
+  /// 选中滑块 #22FFFFFF、20dp 圆角，位移 300ms。
+  /// 成片 Tab 有照片时显示 30dp、6dp 圆角的最近成片缩略图。
+  Widget _buildTabBar() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = math.min(310.0, math.max(240.0, constraints.maxWidth - 24));
+        final tabWidth = (width - 8) / 3;
+        return SizedBox(
+          width: width,
+          height: 52,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0x4D000000),
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(color: const Color(0x80FFFFFF)),
+                  ),
+                ),
+              ),
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOutCubic,
+                left: 4 + _tabIndex * tabWidth,
+                top: 6,
+                width: tabWidth,
+                height: 40,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0x22FFFFFF),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                left: 4,
+                right: 4,
+                child: Row(
+                  children: [
+                    _tabItem(0, '相机'),
+                    _tabItem(1, '成片'),
+                    _tabItem(2, '我的'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _tabItem(int index, String label) {
+    final selected = _tabIndex == index;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => _selectTab(index),
+        behavior: HitTestBehavior.opaque,
+        child: Center(
+          child: index == 1 && _recentPhotos.isNotEmpty
+              ? Container(
+                  width: 30,
+                  height: 30,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: const Color(0xCCFFFFFF),
+                      width: 1,
+                    ),
+                  ),
+                  child: buildPhotoImage(_recentPhotos.first),
+                )
+              : Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    height: 1,
+                    color: selected ? Colors.white : const Color(0xFFBFBFBF),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _selectTab(int index) async {
+    if (_tabIndex == index || _capturing) return;
+    HapticFeedback.selectionClick();
+    setState(() => _tabIndex = index);
+    // 先让滑块走完 300ms 再推页面，和 Doka 的 Tab 过渡节奏一致。
+    await Future.delayed(const Duration(milliseconds: 260));
+    if (!mounted) return;
+    if (index == 1) {
+      await _openGallery();
+    } else if (index == 2) {
+      await _openMine();
+    }
+    if (mounted) setState(() => _tabIndex = 0);
   }
 
   // ---------------------------------------------------------------- header
