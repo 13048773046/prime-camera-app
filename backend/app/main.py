@@ -307,6 +307,10 @@ async def scan(
         SubAreaRectNorm=SubAreaRectModel(
             X=rect[0], Y=rect[1], W=rect[2], H=rect[3]
         ),
+        TargetBox=plan.get("target_box", []),
+        TargetCenterX=float(plan.get("target_cx", 0.5)),
+        TargetCenterY=float(plan.get("target_cy", 0.47)),
+        TargetHeight=float(plan.get("target_height", 0.6)),
         SubjectLabel=(vision_result or {}).get("subject", ""),
         SubjectKind=subject_kind,
         VisionSource="deepseek-vision" if vision_result else "",

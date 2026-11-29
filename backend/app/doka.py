@@ -230,6 +230,18 @@ def make_plan(
     y = min(max(target_cy - crop_h / 2, 0.0), 1.0 - crop_h)
     rect = [round(x, 4), round(y, 4), round(crop_w, 4), round(crop_h, 4)]
 
+    # 目标框 = 主体“应该落在这个位置”的大小和中心，不是整块裁切区。
+    # 客户端用它画目标环、算左右/前后偏差，和服务端口令保持同一套坐标。
+    target_w = min(0.92, max(0.06, subject_w * (target_h / max(subject_h, 0.01))))
+    tw_x = min(max(target_cx - target_w / 2, 0.0), 1.0 - target_w)
+    tw_y = min(max(target_cy - target_h / 2, 0.0), 1.0 - target_h)
+    target_box = [
+        round(tw_x, 4),
+        round(tw_y, 4),
+        round(target_w, 4),
+        round(target_h, 4),
+    ]
+
     recommended_zoom = min(10.0, max(0.5, zoom * (target_h / max(subject_h, 0.05))))
     recommended_distance = round(1.75 * (target_h / max(subject_h, 0.05)), 1)
     recommended_distance = min(8.0, max(0.5, recommended_distance))
@@ -243,6 +255,7 @@ def make_plan(
 
     return {
         "rect": rect,
+        "target_box": target_box,
         "subject_box": box,
         "subject_cx": round(subj_cx, 4),
         "target_cx": round(target_cx, 4),

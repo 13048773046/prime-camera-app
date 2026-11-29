@@ -36,6 +36,10 @@ class ScanPlan {
     this.lensReason = '',
     this.personaName = '流小萤',
     this.personaLine = '',
+    this.targetBox = const [],
+    this.targetCenterX = 0.5,
+    this.targetCenterY = 0.47,
+    this.targetHeight = 0.6,
   });
 
   /// `SubAreaRectNorm`：X/Y/W/H，相对完整取景画幅归一化。
@@ -65,6 +69,13 @@ class ScanPlan {
   final String lensReason;
   final String personaName;
   final String personaLine;
+
+  /// 主体应该落位的目标框（完整取景画幅归一化）。
+  /// 客户端的目标环和左右/前后偏差都基于它，保证与后端同源。
+  final List<double> targetBox;
+  final double targetCenterX;
+  final double targetCenterY;
+  final double targetHeight;
 
   /// Doka 的 `ExifFocalLength` 实际被客户端当成变焦倍率使用（1.0/2.0/3.0…）。
   /// 我们后端历史上也发过 26/52 这类毫米值，这里把两种约定都归一化。
@@ -120,6 +131,13 @@ class ScanPlan {
     }
 
     final filter = map(data['AiCameraFilter']);
+    final target = () {
+      final value = data['TargetBox'];
+      if (value is List && value.length == 4) {
+        return value.map((e) => (e as num).toDouble()).toList();
+      }
+      return <double>[];
+    }();
     return ScanPlan(
       cropRect: [n('X', 'x'), n('Y', 'y'), n('W', 'w'), n('H', 'h')],
       reason: data['ComposeReason']?.toString() ?? '',
@@ -150,6 +168,16 @@ class ScanPlan {
       lensReason: data['LensReason']?.toString() ?? '',
       personaName: data['PersonaName']?.toString() ?? '流小萤',
       personaLine: data['PersonaLine']?.toString() ?? '',
+      targetBox: target,
+      targetCenterX:
+          (data['TargetCenterX'] as num?)?.toDouble() ??
+          (target.length == 4 ? target[0] + target[2] / 2 : 0.5),
+      targetCenterY:
+          (data['TargetCenterY'] as num?)?.toDouble() ??
+          (target.length == 4 ? target[1] + target[3] / 2 : 0.47),
+      targetHeight:
+          (data['TargetHeight'] as num?)?.toDouble() ??
+          (target.length == 4 ? target[3] : 0.6),
     );
   }
 }

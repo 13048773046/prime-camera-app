@@ -77,6 +77,12 @@ class ScanData(BaseModel):
     AiCameraFilter: FilterModel | None = None
     AiCameraFilters: list[CameraFilterModel] = Field(default_factory=list)
     SubAreaRectNorm: SubAreaRectModel = Field(default_factory=SubAreaRectModel)
+    # 主体应该落位的目标框（完整取景画幅归一化）：客户端画目标环、
+    # 计算左右/前后偏差都以此为准，避免和服务端口令两套目标打架。
+    TargetBox: list[float] = Field(default_factory=list)
+    TargetCenterX: float = 0.5
+    TargetCenterY: float = 0.47
+    TargetHeight: float = 0.6
     SubjectLabel: str = ""
     SubjectKind: str = ""
     VisionSource: str = ""
