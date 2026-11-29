@@ -214,6 +214,14 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.timer_outlined,
             ),
             _divider(),
+            _switchRow(
+              'AI 到位自动拍',
+              '构图对齐并稳定后自动按下快门，不用再点拍摄键',
+              _prefs.aiAutoCapture,
+              (v) => _set(() => _prefs.aiAutoCapture = v),
+              icon: Icons.auto_awesome_outlined,
+            ),
+            _divider(),
             _navRow(
               'AI 滤镜偏好',
               "${_prefs.preferredScenes.join('、')} · ${_prefs.preferredSeries.join('、')}",
@@ -251,7 +259,11 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.branding_watermark_outlined,
             ),
             _divider(),
-            _navRow('水印样式', _watermarkLabel, () => _openWatermarkStyle(context)),
+            _navRow(
+              '水印样式',
+              _watermarkLabel,
+              () => _openWatermarkStyle(context),
+            ),
             _divider(),
             _navRow('照片边框', _borderLabel, () => _openBorder(context)),
           ]),
@@ -500,21 +512,21 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _openUpdate(BuildContext context) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
-    );
+    Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute<void>(builder: (_) => const UpdatePage()));
   }
 
   void _openSecurity(BuildContext context) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => const SecurityPage()),
-    );
+    Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute<void>(builder: (_) => const SecurityPage()));
   }
 
   void _openLanguage(BuildContext context) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => const LanguagePage()),
-    );
+    Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute<void>(builder: (_) => const LanguagePage()));
   }
 
   void _openAiDisplayStyle(BuildContext context) {
@@ -607,9 +619,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _about(BuildContext context) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => const AboutPage()),
-    );
+    Navigator.of(context)
+        .push<void>(MaterialPageRoute<void>(builder: (_) => const AboutPage()));
   }
 }
 
@@ -851,97 +862,119 @@ class _FilterPrefsSheetState extends State<_FilterPrefsSheet> {
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'AI 滤镜偏好',
-                style: TextStyle(
-                  fontSize: 18,
-                  color: PrimeColor.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 5),
-              const Text(
-                'AI 会先推荐你常拍的场景，再从偏好系列里选一款。',
-                style: TextStyle(fontSize: 11, color: PrimeColor.white38),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                '常拍场景',
-                style: TextStyle(fontSize: 12, color: PrimeColor.white54),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final scene in ['人像', '街拍', '风景', '静物', '美食', '夜景', '室内', '逆光', '旅行', '宠物', '建筑', '海边', '雪山', '日常'])
-                    ChoiceChip(
-                      label: Text(scene),
-                      selected: _scenes.contains(scene),
-                      onSelected: (v) => setState(
-                        () => v ? _scenes.add(scene) : _scenes.remove(scene),
-                      ),
-                      selectedColor: PrimeColor.white,
-                      backgroundColor: PrimeColor.white06,
-                      labelStyle: TextStyle(
-                        fontSize: 11,
-                        color: _scenes.contains(scene)
-                            ? PrimeColor.black
-                            : PrimeColor.white54,
-                      ),
-                      side: BorderSide.none,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                '偏好胶片系列',
-                style: TextStyle(fontSize: 12, color: PrimeColor.white54),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final series in ['Doka', 'F 系列', 'Kodak', 'Agfa', '黑白'])
-                    ChoiceChip(
-                      label: Text(series),
-                      selected: _series.contains(series),
-                      onSelected: (v) => setState(
-                        () => v ? _series.add(series) : _series.remove(series),
-                      ),
-                      selectedColor: PrimeColor.white,
-                      backgroundColor: PrimeColor.white06,
-                      labelStyle: TextStyle(
-                        fontSize: 11,
-                        color: _series.contains(series)
-                            ? PrimeColor.black
-                            : PrimeColor.white54,
-                      ),
-                      side: BorderSide.none,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () {
-                    widget.onSave(_scenes.toList(), _series.toList());
-                    Navigator.of(context).pop();
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: PrimeColor.white,
-                    foregroundColor: PrimeColor.black,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'AI 滤镜偏好',
+                  style: TextStyle(
+                    fontSize: 18,
+                    color: PrimeColor.white,
+                    fontWeight: FontWeight.w600,
                   ),
-                  child: const Text('保存偏好'),
                 ),
-              ),
-            ],
+                const SizedBox(height: 5),
+                const Text(
+                  'AI 会先推荐你常拍的场景，再从偏好系列里选一款。',
+                  style: TextStyle(fontSize: 11, color: PrimeColor.white38),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  '常拍场景',
+                  style: TextStyle(fontSize: 12, color: PrimeColor.white54),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final scene in [
+                      '人像',
+                      '街拍',
+                      '风景',
+                      '静物',
+                      '美食',
+                      '夜景',
+                      '室内',
+                      '逆光',
+                      '旅行',
+                      '宠物',
+                      '建筑',
+                      '海边',
+                      '雪山',
+                      '日常',
+                    ])
+                      ChoiceChip(
+                        label: Text(scene),
+                        selected: _scenes.contains(scene),
+                        onSelected: (v) => setState(
+                          () => v ? _scenes.add(scene) : _scenes.remove(scene),
+                        ),
+                        selectedColor: PrimeColor.white,
+                        backgroundColor: PrimeColor.white06,
+                        labelStyle: TextStyle(
+                          fontSize: 11,
+                          color: _scenes.contains(scene)
+                              ? PrimeColor.black
+                              : PrimeColor.white54,
+                        ),
+                        side: BorderSide.none,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  '偏好胶片系列',
+                  style: TextStyle(fontSize: 12, color: PrimeColor.white54),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final series in [
+                      'Doka',
+                      'F 系列',
+                      'Kodak',
+                      'Agfa',
+                      '黑白',
+                    ])
+                      ChoiceChip(
+                        label: Text(series),
+                        selected: _series.contains(series),
+                        onSelected: (v) => setState(
+                          () =>
+                              v ? _series.add(series) : _series.remove(series),
+                        ),
+                        selectedColor: PrimeColor.white,
+                        backgroundColor: PrimeColor.white06,
+                        labelStyle: TextStyle(
+                          fontSize: 11,
+                          color: _series.contains(series)
+                              ? PrimeColor.black
+                              : PrimeColor.white54,
+                        ),
+                        side: BorderSide.none,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () {
+                      widget.onSave(_scenes.toList(), _series.toList());
+                      Navigator.of(context).pop();
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: PrimeColor.white,
+                      foregroundColor: PrimeColor.black,
+                    ),
+                    child: const Text('保存偏好'),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );
@@ -996,7 +1029,16 @@ class GuidePage extends StatelessWidget {
             '5 步，第一次拍也能得到一张能发出去的图。',
             style: TextStyle(fontSize: 12, color: PrimeColor.white38),
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Image.asset(
+              'assets/ai/liuxiaoying_full.png',
+              height: 190,
+              fit: BoxFit.contain,
+            ),
+          ),
+          const SizedBox(height: 10),
           for (final step in steps) ...[
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,

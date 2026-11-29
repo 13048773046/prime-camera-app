@@ -20,6 +20,22 @@ class ScanPlan {
     this.subjectLabel = '',
     this.subjectKind = '',
     this.visionSource = '',
+    this.filterId = 'none',
+    this.filterReason = '',
+    this.moveDirection = 'hold',
+    this.moveSide = 'hold',
+    this.moveSteps = 0,
+    this.moveMeters = 0,
+    this.currentDistanceMeters = 0,
+    this.targetDistanceMeters = 0,
+    this.distanceLabel = '',
+    this.moveHint = '',
+    this.recommendedAspect = '',
+    this.aspectReason = '',
+    this.recommendedLens = 'wide',
+    this.lensReason = '',
+    this.personaName = '流小萤',
+    this.personaLine = '',
   });
 
   /// `SubAreaRectNorm`：X/Y/W/H，相对完整取景画幅归一化。
@@ -33,6 +49,22 @@ class ScanPlan {
   final String subjectLabel;
   final String subjectKind;
   final String visionSource;
+  final String filterId;
+  final String filterReason;
+  final String moveDirection;
+  final String moveSide;
+  final int moveSteps;
+  final double moveMeters;
+  final double currentDistanceMeters;
+  final double targetDistanceMeters;
+  final String distanceLabel;
+  final String moveHint;
+  final String recommendedAspect;
+  final String aspectReason;
+  final String recommendedLens;
+  final String lensReason;
+  final String personaName;
+  final String personaLine;
 
   /// Doka 的 `ExifFocalLength` 实际被客户端当成变焦倍率使用（1.0/2.0/3.0…）。
   /// 我们后端历史上也发过 26/52 这类毫米值，这里把两种约定都归一化。
@@ -44,35 +76,39 @@ class ScanPlan {
     return null;
   }
 
-  /// 服务端只回中文/英文滤镜名；映射到 24 款本地胶片 id。
-  String get filterId => switch (filterName) {
-    'Doka S50' || 'S50' => 'doka_s50',
-    'Doka S100' || 'S100' => 'doka_s100',
-    'Doka S160' || 'S160' => 'doka_s160',
-    'Doka S200' || 'S200' => 'doka_s200',
-    'Doka S400' || 'S400' => 'doka_s400',
-    'Doka X100' || 'X100' => 'doka_x100',
-    'Doka X400' || 'X400' => 'doka_x400',
-    'Classic Chrome' => 'f_classic_chrome',
-    'PROVIA' || 'Provia' => 'f_provia',
-    'Velvia' => 'f_velvia',
-    'CC' => 'f_cc',
-    'Classic Neg' => 'f_classic_neg',
-    'CN' => 'f_cn',
-    'C200' => 'f_c200',
-    '160C' => 'f_160c',
-    'Pro Neg' => 'f_pro_neg',
-    '400H' => 'f_400h',
-    'F S100' => 'f_s100',
-    'F S400' => 'f_s400',
-    'Portra 160' => 'k_portra160',
-    'Gold 200' => 'k_gold200',
-    'Portra 400' => 'k_portra400',
-    'Vista 800' => 'agfa_vista800',
-    'AP 100' || 'APX 100' => 'agfa_ap100',
-    '清透' || 'Clear' => 'doka_s100',
-    _ => 'none',
-  };
+  /// 服务端优先回 FilterId；旧服务端只回滤镜名时再映射到本地胶片 id。
+  String get effectiveFilterId => filterId != 'none'
+      ? filterId
+      : switch (filterName) {
+          'Doka S50' || 'S50' => 'doka_s50',
+          'Doka S100' || 'S100' => 'doka_s100',
+          'Doka S160' || 'S160' => 'doka_s160',
+          'Doka S200' || 'S200' => 'doka_s200',
+          'Doka S400' || 'S400' => 'doka_s400',
+          'Doka X100' || 'X100' => 'doka_x100',
+          'Doka X400' || 'X400' => 'doka_x400',
+          'Classic Chrome' => 'f_classic_chrome',
+          'PROVIA' || 'Provia' => 'f_provia',
+          'Velvia' => 'f_velvia',
+          'CC' => 'f_cc',
+          'Classic Neg' => 'f_classic_neg',
+          'CN' => 'f_cn',
+          'C200' => 'f_c200',
+          '160C' => 'f_160c',
+          'Pro Neg' => 'f_pro_neg',
+          '400H' => 'f_400h',
+          'F S100' => 'f_s100',
+          'F S400' => 'f_s400',
+          'Portra 160' => 'k_portra160',
+          'Gold 200' => 'k_gold200',
+          'Portra 400' => 'k_portra400',
+          'Vista 800' => 'agfa_vista800',
+          'AP 100' || 'APX 100' => 'agfa_ap100',
+          '清透' || 'Clear' => 'doka_s100',
+          '暖调' || 'Warm' => 'f_cn',
+          '柔和' || 'Soft' => 'f_pro_neg',
+          _ => 'none',
+        };
 
   factory ScanPlan.fromData(Map<String, dynamic> data) {
     Map<String, dynamic> map(dynamic value) =>
@@ -95,6 +131,25 @@ class ScanPlan {
       subjectLabel: data['SubjectLabel']?.toString() ?? '',
       subjectKind: data['SubjectKind']?.toString() ?? '',
       visionSource: data['VisionSource']?.toString() ?? '',
+      filterId: (data['FilterId'] ?? filter['FilterId'])?.toString() ?? 'none',
+      filterReason:
+          (data['FilterReason'] ?? filter['Reason'])?.toString() ?? '',
+      moveDirection: data['MoveDirection']?.toString() ?? 'hold',
+      moveSide: data['MoveSide']?.toString() ?? 'hold',
+      moveSteps: (data['MoveSteps'] as num?)?.toInt() ?? 0,
+      moveMeters: (data['MoveMeters'] as num?)?.toDouble() ?? 0,
+      currentDistanceMeters:
+          (data['CurrentDistanceMeters'] as num?)?.toDouble() ?? 0,
+      targetDistanceMeters:
+          (data['TargetDistanceMeters'] as num?)?.toDouble() ?? 0,
+      distanceLabel: data['DistanceLabel']?.toString() ?? '',
+      moveHint: data['MoveHint']?.toString() ?? '',
+      recommendedAspect: data['RecommendedAspect']?.toString() ?? '',
+      aspectReason: data['AspectReason']?.toString() ?? '',
+      recommendedLens: data['RecommendedLens']?.toString() ?? 'wide',
+      lensReason: data['LensReason']?.toString() ?? '',
+      personaName: data['PersonaName']?.toString() ?? '流小萤',
+      personaLine: data['PersonaLine']?.toString() ?? '',
     );
   }
 }
@@ -168,6 +223,56 @@ class ScanApi {
       final data = body['data'];
       if (body['code'] != 0 || data is! Map) return null;
       return ScanPlan.fromData(Map<String, dynamic>.from(data));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 让 DeepSeek 文本模型把结构化走位改写成流小萤的口令。
+  /// 这个请求不阻塞取景，前端先显示本地口令，晚到再替换。
+  Future<String?> personaLine({
+    required ScanPlan plan,
+    required String scene,
+    required String subjectKind,
+    required String subjectLabel,
+  }) async {
+    if (!enabled) return null;
+    final uri = Uri.parse(
+      '${baseUrl.replaceAll(RegExp(r'/+$'), '')}/v1/persona/line',
+    );
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'scene': scene,
+              'mode': scene,
+              'subject_kind': subjectKind,
+              'subject_label': subjectLabel,
+              'subject_height': plan.cropRect.length == 4
+                  ? plan.cropRect[3]
+                  : 0.6,
+              'target_height': 0.64,
+              'distance': plan.targetDistanceMeters,
+              'move_hint': plan.moveHint,
+              'move_direction': plan.moveDirection,
+              'move_steps': plan.moveSteps,
+              'move_meters': plan.moveMeters,
+              'current_distance_meters': plan.currentDistanceMeters,
+              'target_distance_meters': plan.targetDistanceMeters,
+              'filter_name': plan.filterName,
+              'filter_reason': plan.filterReason,
+              'recommended_aspect': plan.recommendedAspect,
+              'recommended_lens': plan.recommendedLens,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      if (body is! Map || body['code'] != 0) return null;
+      final line = (body['data'] as Map?)?['line']?.toString() ?? '';
+      return line.trim().isEmpty ? null : line.trim();
     } catch (_) {
       return null;
     }

@@ -97,7 +97,7 @@ def init_db() -> None:
             "support_douyin": "PRIME",
             "support_xiaohongshu": "PRIME",
             "persona_name": "流小萤",
-            "persona_role": "构图导演",
+            "persona_role": "AI 摄影师",
             "ai_prompt": "你是流小萤，PRIME 的构图导演。先看主体和场景，再给一句能立即执行的动作口令，不要泛泛而谈。",
             "watermark_styles": "minimal,white,film,magazine",
             "app_version": "0.4.5",

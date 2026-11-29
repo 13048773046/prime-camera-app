@@ -56,6 +56,7 @@ class SubAreaRectModel(BaseModel):
 
 class CameraFilterModel(BaseModel):
     FilterName: str = ""
+    FilterId: str = "none"
     Reason: str = ""
 
 
@@ -79,6 +80,22 @@ class ScanData(BaseModel):
     SubjectLabel: str = ""
     SubjectKind: str = ""
     VisionSource: str = ""
+    MoveDirection: str = "hold"
+    MoveSide: str = "hold"
+    MoveSteps: int = 0
+    MoveMeters: float = 0.0
+    CurrentDistanceMeters: float = 0.0
+    TargetDistanceMeters: float = 0.0
+    DistanceLabel: str = ""
+    MoveHint: str = ""
+    FilterId: str = "none"
+    FilterReason: str = ""
+    RecommendedAspect: str = ""
+    AspectReason: str = ""
+    RecommendedLens: str = "wide"
+    LensReason: str = ""
+    PersonaName: str = "流小萤"
+    PersonaLine: str = ""
 
 
 class ScanEnvelope(BaseModel):
@@ -96,10 +113,21 @@ class PersonaRequest(BaseModel):
     tilt: float = 0.0
     roll: float = 0.0
     mode: str = "portrait"
+    subject_label: str = ""
+    move_hint: str = ""
+    move_direction: str = ""
+    move_steps: int = 0
+    move_meters: float = 0.0
+    current_distance_meters: float = 0.0
+    target_distance_meters: float = 0.0
+    filter_name: str = ""
+    filter_reason: str = ""
+    recommended_aspect: str = ""
+    recommended_lens: str = ""
 
 
 class PersonaResponse(BaseModel):
     name: str = "流小萤"
-    role: str = "构图导演"
+    role: str = "AI 摄影师"
     line: str
     source: Literal["local", "model"] = "local"

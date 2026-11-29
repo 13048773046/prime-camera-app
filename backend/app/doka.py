@@ -244,6 +244,12 @@ def make_plan(
     return {
         "rect": rect,
         "subject_box": box,
+        "subject_cx": round(subj_cx, 4),
+        "target_cx": round(target_cx, 4),
+        "target_cy": round(target_cy, 4),
+        "estimated_distance": round(
+            min(8.0, max(0.5, 1.75 * (target_h / max(subject_h, 0.05)))), 2
+        ),
         "box_source": box_source,
         "target_height": target_h,
         "target_name": target_name,

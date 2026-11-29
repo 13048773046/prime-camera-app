@@ -34,6 +34,7 @@ class CameraPrefs {
   bool multiCompose = true;
   bool aiFilter = true;
   bool autoZoom = true;
+  bool aiAutoCapture = true;
   bool actionRecognition = true;
   bool subjectGuide = true;
   bool alignmentConfirm = true;
@@ -102,13 +103,13 @@ class CameraPrefs {
       multiCompose = data['multiCompose'] != false;
       aiFilter = data['aiFilter'] != false;
       autoZoom = data['autoZoom'] != false;
+      aiAutoCapture = data['aiAutoCapture'] != false;
       actionRecognition = data['actionRecognition'] != false;
       subjectGuide = data['subjectGuide'] != false;
       alignmentConfirm = data['alignmentConfirm'] != false;
       noiseReduction = data['noiseReduction'] != false;
       watermark = data['watermark'] != false;
-      watermarkStyle =
-          data['watermarkStyle']?.toString() ?? watermarkStyle;
+      watermarkStyle = data['watermarkStyle']?.toString() ?? watermarkStyle;
       borderStyle = data['borderStyle']?.toString() ?? borderStyle;
       aiFilterDisplayStyle =
           data['aiFilterDisplayStyle']?.toString() ?? aiFilterDisplayStyle;
@@ -182,6 +183,7 @@ class CameraPrefs {
       'multiCompose': multiCompose,
       'aiFilter': aiFilter,
       'autoZoom': autoZoom,
+      'aiAutoCapture': aiAutoCapture,
       'actionRecognition': actionRecognition,
       'subjectGuide': subjectGuide,
       'alignmentConfirm': alignmentConfirm,
@@ -296,6 +298,7 @@ class CameraPrefs {
     multiCompose = true;
     aiFilter = true;
     autoZoom = true;
+    aiAutoCapture = true;
     actionRecognition = true;
     subjectGuide = true;
     alignmentConfirm = true;

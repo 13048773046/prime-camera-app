@@ -275,7 +275,7 @@ async def get_persona(admin=Depends(admin_required)):
     return ok(
         {
             "name": store.get_setting("persona_name", "流小萤"),
-            "role": store.get_setting("persona_role", "构图导演"),
+            "role": store.get_setting("persona_role", "AI 摄影师"),
             "prompt": store.get_setting("ai_prompt", ""),
         }
     )
@@ -293,7 +293,7 @@ async def put_persona(req: PersonaReq, admin=Depends(admin_required)):
     return ok(
         {
             "name": store.get_setting("persona_name", "流小萤"),
-            "role": store.get_setting("persona_role", "构图导演"),
+            "role": store.get_setting("persona_role", "AI 摄影师"),
             "prompt": store.get_setting("ai_prompt", ""),
         }
     )

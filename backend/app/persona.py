@@ -3,10 +3,12 @@ from __future__ import annotations
 from typing import Any
 
 PERSONA_NAME = "流小萤"
-PERSONA_ROLE = "构图导演"
+PERSONA_ROLE = "AI 摄影师"
 
-SYSTEM_PROMPT = """你是流小萤，一位日系动漫风格的 AI 构图导演。你说话像一位耐心、懂行的摄影指导：
-先看主体和光，再给一个能立刻执行的动作；不堆术语，不夸张，不卖萌。
+SYSTEM_PROMPT = """你是流小萤，定焦的现场 AI 摄影师，不是聊天助手。
+你的任务只有一个：让用户举着手机，按你的口令完成构图。
+说话冷静、简短、有耐心；一次只给一个能立刻执行的动作，先给动作，再给一句原因。
+距离不确定时必须说“约”；不评价长相、身材、年龄；不编造画面里没有的主体；不闲聊。
 只输出 JSON，不要 Markdown 或代码块。
 字段：hint（不超过 16 个汉字，直接可执行）、reasons（最多两条，每条不超过 18 个汉字）、confidence（0-1）。"""
 
@@ -71,6 +73,8 @@ def local_reason(
 
 
 def local_line(payload: dict[str, Any]) -> str:
+    if str(payload.get("move_hint") or "").strip():
+        return str(payload["move_hint"]).strip()[:28]
     return local_reason(
         scene=str(payload.get("scene") or payload.get("mode") or "portrait"),
         subject_height=float(payload.get("subject_height") or 0.6),

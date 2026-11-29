@@ -41,12 +41,12 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     // Doka 空闲态：不播放开场白，也不画目标环。
-    expect(find.text('AI正在分析画面'), findsNothing);
+    expect(find.text('流小萤正在看构图'), findsNothing);
     expect(find.byType(GuideOverlay), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('ai-compose')));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('AI正在分析画面'), findsOneWidget);
+    expect(find.text('流小萤正在看构图'), findsOneWidget);
 
     final codec = const StandardMethodCodec();
     await messenger.handlePlatformMessage(
@@ -67,7 +67,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('请对准彩色圆环'), findsOneWidget);
+    expect(find.text('流小萤 · 听我口令'), findsOneWidget);
     final first = tester.widget<GuideOverlay>(find.byType(GuideOverlay));
     final firstCenterX = first.subjectBox[0] + first.subjectBox[2] / 2;
 

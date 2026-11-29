@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from .ai_client import analyze_image_with_model, analyze_with_model, persona_line
 from .config import get_settings
 from .doka import analyze_frame, make_plan, parse_box, render_templates
+from .guidance import make_guidance
 from .geometry import decode_frame, rule_compose
 from .persona import PERSONA_NAME, PERSONA_ROLE, local_reason
 from .rate_limit import CounterStore
@@ -95,7 +96,7 @@ async def health() -> HealthResponse:
         ok=True,
         service=settings.app_name,
         ai_configured=bool(settings.ai_api_key),
-        version=store.get_setting("app_version", "0.4.5"),
+        version=store.get_setting("app_version", "0.8.0"),
         ai_model=settings.ai_model,
         ai_vision_model=settings.ai_vision_model,
         ai_reasoning_effort=settings.ai_reasoning_effort,
@@ -261,6 +262,14 @@ async def scan(
     clean_url = f"{base}/static/templates/{Path(clean_path).name}"
     annotated_url = f"{base}/static/templates/{Path(annotated_path).name}"
 
+    guide = make_guidance(
+        plan=plan,
+        scene=scene,
+        subject_kind=subject_kind or "person",
+        brightness=metrics.brightness,
+        aspect=aspect,
+    )
+
     reason = local_reason(
         scene=scene,
         subject_height=plan["subject_box"][3],
@@ -276,13 +285,13 @@ async def scan(
     left = [int(round(box[0] * w)), int(round(box[1] * h))]
     right = [int(round((box[0] + box[2]) * w)), int(round((box[1] + box[3]) * h))]
 
-    filters: list[AiCameraFilter] = []
-    if scene == "portrait":
-        filters.append(CameraFilterModel(FilterName="清透", Reason="让肤色更干净，保留环境光"))
-    elif scene == "landscape":
-        filters.append(CameraFilterModel(FilterName="暖调", Reason="压住天空高光，让远处更有层次"))
-    else:
-        filters.append(CameraFilterModel(FilterName="原片", Reason="先保留真实颜色"))
+    filters: list[CameraFilterModel] = [
+        CameraFilterModel(
+            FilterName=guide["FilterName"],
+            FilterId=guide["FilterId"],
+            Reason=guide["FilterReason"],
+        )
+    ]
 
     data = ScanData(
         ExifFocalLength=f"{plan['recommended_zoom']:.2f}",
@@ -301,6 +310,22 @@ async def scan(
         SubjectLabel=(vision_result or {}).get("subject", ""),
         SubjectKind=subject_kind,
         VisionSource="deepseek-vision" if vision_result else "",
+        MoveDirection=guide["MoveDirection"],
+        MoveSide=guide["MoveSide"],
+        MoveSteps=guide["MoveSteps"],
+        MoveMeters=guide["MoveMeters"],
+        CurrentDistanceMeters=guide["CurrentDistanceMeters"],
+        TargetDistanceMeters=guide["TargetDistanceMeters"],
+        DistanceLabel=guide["DistanceLabel"],
+        MoveHint=guide["MoveHint"],
+        FilterId=guide["FilterId"],
+        FilterReason=guide["FilterReason"],
+        RecommendedAspect=guide["RecommendedAspect"],
+        AspectReason=guide["AspectReason"],
+        RecommendedLens=guide["RecommendedLens"],
+        LensReason=guide["LensReason"],
+        PersonaName=guide["PersonaName"],
+        PersonaLine=guide["PersonaLine"],
     )
     return ScanEnvelope(code=0, message="ok", data=data)
 

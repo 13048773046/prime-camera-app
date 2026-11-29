@@ -60,6 +60,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('先选一个拍法'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('拍完再微调'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.textContaining('等双环重合'), findsOneWidget);
     expect(find.textContaining('拍完再微调'), findsOneWidget);
   });

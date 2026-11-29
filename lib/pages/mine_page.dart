@@ -296,7 +296,7 @@ class _MinePageState extends State<MinePage> {
             ),
             child: ClipOval(
               child: Image.asset(
-                'assets/ai/liuxiaoying_face.png',
+                'assets/ai/liuxiaoying_face_transparent.png',
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => const ColoredBox(
                   color: Color(0xFF2A2B31),

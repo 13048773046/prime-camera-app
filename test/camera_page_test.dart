@@ -27,7 +27,7 @@ void main() {
     expect(find.byKey(const ValueKey('shutter')), findsOneWidget);
     expect(find.byKey(const ValueKey('ai-compose')), findsOneWidget);
     expect(find.byKey(const ValueKey('ratio-button')), findsOneWidget);
-    expect(find.text('AI正在分析画面'), findsNothing);
+    expect(find.text('流小萤正在看构图'), findsNothing);
     // 空闲态不自动扫，不出现 Doka 的分析 HUD。
     expect(find.text('AI构图'), findsNothing);
     expect(find.text('退出构图'), findsNothing);
@@ -39,14 +39,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ai-compose')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('AI正在分析画面'), findsOneWidget);
+    expect(find.text('流小萤正在看构图'), findsOneWidget);
     expect(find.text('请稳住手机，不要移动'), findsOneWidget);
     // 预览左右各留 12dp，3:4 高度 = 366 * 4/3。
     expect(tester.getSize(find.byType(GuideOverlay)), const Size(366, 488));
 
     // 2 秒后拿到构图结果，HUD 切成“请对准彩色圆环”，选项行收成 3 个。
     await tester.pump(const Duration(milliseconds: 1900));
-    expect(find.text('请对准彩色圆环'), findsOneWidget);
+    expect(find.text('流小萤 · 听我口令'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
 
     // 比例可切：1:1 后取景层变成 366×366。

@@ -81,6 +81,26 @@ extension CaptureRatioX on CaptureRatio {
   };
 }
 
+enum _AiOfferKind { filter, ratio, lens }
+
+class _AiOffer {
+  const _AiOffer({
+    required this.key,
+    required this.kind,
+    required this.title,
+    required this.reason,
+    this.filterId = 'none',
+    this.ratioLabel = '',
+  });
+
+  final String key;
+  final _AiOfferKind kind;
+  final String title;
+  final String reason;
+  final String filterId;
+  final String ratioLabel;
+}
+
 class _ShotPlan {
   const _ShotPlan({
     required this.index,
@@ -159,6 +179,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   bool _scanInFlight = false;
   bool _visionScanDone = false;
   int _visionAttempts = 0;
+  int _aiRunId = 0;
+  String _aiMoveHint = '';
+  Timer? _autoCaptureTimer;
+  bool _autoCaptureDone = false;
+  final List<_AiOffer> _aiOffers = <_AiOffer>[];
+  final Set<String> _aiOffersHandled = <String>{};
+  bool _aiOfferShowing = false;
   List<double>? _serverCrop;
   List<double>? _lockedSubjectBox;
   List<double>? _stableSubjectBox;
@@ -446,6 +473,12 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _wasAligned = false;
     _stableSubjectBox = null;
     _stableSubjectTs = 0;
+    _aiRunId++;
+    _aiMoveHint = '';
+    _autoCaptureTimer?.cancel();
+    _autoCaptureDone = false;
+    _aiOffers.clear();
+    _aiOfferShowing = false;
     setState(() {
       _composeEnabled = true;
       _analyzing = true;
@@ -472,7 +505,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       _analyzeTimer = Timer(const Duration(milliseconds: 2800), () {
         if (!mounted) return;
         setState(() => _analyzing = false);
-        _showPrompt('请对准彩色圆环', '跟随引导线移动手机', 2200);
+        _showPrompt('流小萤：听我口令', '跟随引导线移动手机', 2200);
       });
     });
   }
@@ -485,6 +518,12 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _lastServerReason = '';
     _visionScanDone = false;
     _visionAttempts = 0;
+    _aiRunId++;
+    _aiMoveHint = '';
+    _autoCaptureTimer?.cancel();
+    _autoCaptureDone = false;
+    _aiOffers.clear();
+    _aiOfferShowing = false;
     if (!_scanApi.enabled) return;
     _scanTimer = Timer(const Duration(milliseconds: 500), _scanCurrentFrame);
   }
@@ -527,6 +566,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   Future<void> _scanCurrentFrame() async {
     if (!mounted || !_live || !_composeEnabled || _scanInFlight) return;
     _scanInFlight = true;
+    final runId = _aiRunId;
     try {
       final jpeg = await _camera.capturePreviewJpeg();
       if (!mounted || jpeg == null) return;
@@ -551,7 +591,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         // 直接接管场景判断，实时跟踪仍由端侧 Vision 负责。
         useVision: wantsVision,
       );
-      if (!mounted || plan == null) return;
+      if (!mounted || runId != _aiRunId || plan == null) return;
       final rect = plan.cropRect;
       if (rect.length != 4 || rect[2] <= 0 || rect[3] <= 0) return;
       final visionUsed = plan.visionSource == 'deepseek-vision';
@@ -571,11 +611,17 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
           }
         }
       }
+      final moveLine = plan.moveHint.isNotEmpty
+          ? plan.moveHint
+          : (plan.personaLine.isNotEmpty ? plan.personaLine : plan.reason);
       setState(() {
         _serverCrop = rect;
         _recommendedFilterName = plan.filterName;
-        _recommendedFilterId = plan.filterId;
+        _recommendedFilterId = plan.effectiveFilterId;
+        _aiMoveHint = moveLine;
       });
+      // 文本模型异步改写口令，先让本地/视觉结果立刻可用。
+      unawaited(_polishPersonaLine(plan, runId));
       // Doka 在 scan 返回后用 ExifFocalLength 做 1s 动画变焦；
       // 这里把服务端焦距/倍率作为权威目标，替代本地“主体框高度猜倍率”。
       final targetZoom = plan.targetZoom;
@@ -584,22 +630,14 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         _serverZoomAt = DateTime.now();
         unawaited(_animateZoomTo(_serverTargetZoom!, fromScan: true));
       }
-      // Doka `tvAiFilterTip`：扫完给 AI 滤镜建议，3.2 秒后收起。
-      if (plan.filterName.isNotEmpty && plan.filterId != 'none') {
-        _aiFilterTipTimer?.cancel();
-        setState(() => _showAiFilterTip = true);
-        _aiFilterTipTimer = Timer(const Duration(milliseconds: 3200), () {
-          if (mounted) setState(() => _showAiFilterTip = false);
-        });
-      }
-      if (!_aligned &&
-          plan.reason.isNotEmpty &&
-          plan.reason != _lastServerReason) {
-        _lastServerReason = plan.reason;
-        final detail = plan.subjectLabel.isNotEmpty
-            ? '${plan.subjectLabel} · ${plan.reason}'
-            : plan.reason;
-        _showPrompt('请对准彩色圆环', detail, 2200);
+      // AI 只推荐，不偷偷改。滤镜/比例/广角都走弹窗确认。
+      _enqueueAiOffers(plan);
+      if (moveLine.isNotEmpty && moveLine != _lastServerReason) {
+        _lastServerReason = moveLine;
+        final subject = plan.subjectLabel.isNotEmpty
+            ? '${plan.subjectLabel} · '
+            : '';
+        _showPrompt('流小萤：听我口令', '$subject$moveLine', 2600);
       }
     } finally {
       _scanInFlight = false;
@@ -615,6 +653,141 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         );
       }
     }
+  }
+
+  Future<void> _polishPersonaLine(ScanPlan plan, int runId) async {
+    final line = await _scanApi.personaLine(
+      plan: plan,
+      scene: _scene.name,
+      subjectKind: plan.subjectKind.isNotEmpty
+          ? plan.subjectKind
+          : (_subjectKind ?? 'person'),
+      subjectLabel: plan.subjectLabel,
+    );
+    if (!mounted || runId != _aiRunId || line == null || line.isEmpty) return;
+    setState(() => _aiMoveHint = line);
+    if (!_aligned) _showPrompt('流小萤', line, 2800);
+  }
+
+  void _enqueueAiOffers(ScanPlan plan) {
+    void add(_AiOffer offer) {
+      if (_aiOffersHandled.contains(offer.key)) return;
+      if (_aiOffers.any((item) => item.key == offer.key)) return;
+      _aiOffers.add(offer);
+    }
+
+    if (plan.effectiveFilterId != 'none' &&
+        plan.filterName.isNotEmpty &&
+        plan.effectiveFilterId != _filterId) {
+      add(
+        _AiOffer(
+          key: 'filter:${plan.effectiveFilterId}',
+          kind: _AiOfferKind.filter,
+          title: '换成「${plan.filterName}」',
+          reason: plan.filterReason.isEmpty ? '这个滤镜更贴合当前画面' : plan.filterReason,
+          filterId: plan.effectiveFilterId,
+        ),
+      );
+    }
+    if (plan.recommendedAspect.isNotEmpty &&
+        plan.recommendedAspect != _ratio.label) {
+      add(
+        _AiOffer(
+          key: 'ratio:${plan.recommendedAspect}',
+          kind: _AiOfferKind.ratio,
+          title: '改成 ${plan.recommendedAspect}',
+          reason: plan.aspectReason.isEmpty ? '这个画幅更适合当前主体' : plan.aspectReason,
+          ratioLabel: plan.recommendedAspect,
+        ),
+      );
+    }
+    if (plan.recommendedLens == 'ultraWide' &&
+        _ultraWideAvailable &&
+        _zoom > 0.6) {
+      add(
+        _AiOffer(
+          key: 'lens:ultraWide',
+          kind: _AiOfferKind.lens,
+          title: '换成 0.5× 超广角',
+          reason: plan.lensReason.isEmpty ? '广角能把更多环境收进画面' : plan.lensReason,
+        ),
+      );
+    }
+    _showNextAiOffer();
+  }
+
+  Future<void> _showNextAiOffer() async {
+    if (!mounted ||
+        _aiOfferShowing ||
+        _aiOffers.isEmpty ||
+        _capturing ||
+        !_composeEnabled) {
+      return;
+    }
+    _aiOfferShowing = true;
+    final offer = _aiOffers.removeAt(0);
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => _AiSuggestionSheet(offer: offer),
+    );
+    if (!mounted) return;
+    _aiOfferShowing = false;
+    _aiOffersHandled.add(offer.key);
+    if (confirmed == true) {
+      switch (offer.kind) {
+        case _AiOfferKind.filter:
+          final filter = dokaFilters.where((item) => item.id == offer.filterId);
+          if (filter.isNotEmpty) _applyFilterPreset(filter.first);
+        case _AiOfferKind.ratio:
+          final ratio = CaptureRatio.values.where(
+            (item) => item.label == offer.ratioLabel,
+          );
+          if (ratio.isNotEmpty) {
+            setState(() => _ratio = ratio.first);
+            _showPrompt('流小萤：画幅已切换', '${ratio.first.label} · 重新看构图', 2200);
+            _startLiveGuidance();
+          }
+        case _AiOfferKind.lens:
+          await _selectZoom(0);
+          if (!mounted) return;
+          _showPrompt('流小萤：广角已换上', '0.5× · 重新看构图', 2200);
+          _startLiveGuidance();
+      }
+    }
+    if (_aiOffers.isNotEmpty && mounted) {
+      Timer(const Duration(milliseconds: 600), _showNextAiOffer);
+    }
+  }
+
+  void _updateAutoCapture(bool ready) {
+    if (!ready ||
+        !CameraPrefs.instance.aiAutoCapture ||
+        !_composeEnabled ||
+        _autoCaptureDone ||
+        _capturing ||
+        _aiOfferShowing) {
+      _autoCaptureTimer?.cancel();
+      _autoCaptureTimer = null;
+      return;
+    }
+    if (_autoCaptureTimer != null) return;
+    _autoCaptureTimer = Timer(const Duration(milliseconds: 900), () {
+      _autoCaptureTimer = null;
+      if (!mounted ||
+          !_composeEnabled ||
+          _autoCaptureDone ||
+          _capturing ||
+          _aiOfferShowing ||
+          _autoZoomBusy ||
+          _guide == null ||
+          !_isAlignedGuide(_guide!)) {
+        return;
+      }
+      _showPrompt('流小萤：到位了', '保持不动，自动拍', 900);
+      unawaited(_capture(auto: true));
+    });
   }
 
   /// 取景纹理停住时，页面看不出任何“移动手机”的反馈。这里用心跳
@@ -779,15 +952,23 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         if (!mounted) return;
         if (_guide != null && _isAlignedGuide(_guide!)) {
           setState(() => _aligned = true);
+          _updateAutoCapture(true);
         }
       });
     } else if (!confirm) {
       _alignConfirmTimer?.cancel();
       setState(() => _aligned = newlyAligned);
+      _updateAutoCapture(newlyAligned);
+    } else {
+      _updateAutoCapture(false);
     }
     if (newlyAligned && !_wasAligned) {
       HapticFeedback.lightImpact();
-      _showPrompt('已对准，保持稳定', '构图锁定后按快门', 1800);
+      _showPrompt(
+        '流小萤：已对准',
+        CameraPrefs.instance.aiAutoCapture ? '保持稳定，马上自动拍' : '构图锁定后按快门',
+        1800,
+      );
     } else if (!_analyzing &&
         guide.confidence > 0 &&
         guide.actionLabel != _lastActionLabel) {
@@ -1018,6 +1199,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   void _exitCompose() {
     _alignTimer?.cancel();
     _analyzeTimer?.cancel();
+    _scanTimer?.cancel();
+    _autoCaptureTimer?.cancel();
+    _aiRunId++;
+    _aiMoveHint = '';
+    _autoCaptureDone = false;
+    _aiOffers.clear();
+    _aiOfferShowing = false;
     setState(() {
       _composeEnabled = false;
       _analyzing = false;
@@ -1028,12 +1216,16 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       _lastActionLabel = null;
       _showAiFilterTip = false;
       _subjectHintVisible = false;
+      _aiMoveHint = '';
     });
     _showPrompt('AI构图已退出', '自由取景，随时可以再进 AI 构图', 1700);
   }
 
   void _startAi() {
     _composeEnabled = true;
+    _aiOffers.clear();
+    _aiOffersHandled.clear();
+    _aiOfferShowing = false;
     if (_live) {
       _startLiveGuidance();
     } else if (_status == CameraStatus.demo) {
@@ -1121,7 +1313,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     return best;
   }
 
-  Future<void> _capture() async {
+  Future<void> _capture({bool auto = false}) async {
     if (_capturing ||
         (_status != CameraStatus.ready && _status != CameraStatus.demo)) {
       return;
@@ -1135,6 +1327,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         2800,
       );
       return;
+    }
+    if (auto) {
+      _autoCaptureDone = true;
+      _autoCaptureTimer?.cancel();
     }
     setState(() => _capturing = true);
     // 按下快门只给声音和触感，不铺全屏白闪，避免取景画面被白色盖一下。
@@ -1165,6 +1361,18 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       CameraPrefs.instance.recordFilterShot(_filterId);
     }
     setState(() => _capturing = false);
+    if (auto) {
+      _aiRunId++;
+      _scanTimer?.cancel();
+      _autoCaptureTimer?.cancel();
+      setState(() {
+        _composeEnabled = false;
+        _analyzing = false;
+        _guide = null;
+        _lockedSubjectBox = null;
+        _aligned = false;
+      });
+    }
     await Navigator.of(context).push(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 420),
@@ -1450,11 +1658,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                                     right: 48,
                                     child: DokaAiHud(
                                       title: _analyzing
-                                          ? 'AI正在分析画面'
-                                          : '请对准彩色圆环',
+                                          ? '流小萤正在看构图'
+                                          : '流小萤 · 听我口令',
                                       subtitle: _analyzing
                                           ? '请稳住手机，不要移动'
-                                          : null,
+                                          : (_aiMoveHint.isNotEmpty
+                                                ? _aiMoveHint
+                                                : null),
                                     ),
                                   ),
                                 if (!_analyzing && _showAiFilterTip)
@@ -3130,4 +3340,225 @@ class _LivePhotoGlyph extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LivePhotoGlyph old) => old.on != on;
+}
+
+class _AiSuggestionSheet extends StatelessWidget {
+  const _AiSuggestionSheet({required this.offer});
+
+  final _AiOffer offer;
+
+  @override
+  Widget build(BuildContext context) {
+    final filter = offer.kind == _AiOfferKind.filter
+        ? dokaFilters.where((item) => item.id == offer.filterId).firstOrNull
+        : null;
+    return SafeArea(
+      top: false,
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF0B0B0B),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          border: Border(top: BorderSide(color: Color(0x22FFFFFF))),
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: PrimeColor.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                ClipOval(
+                  child: Image.asset(
+                    'assets/ai/liuxiaoying_face_transparent.png',
+                    width: 44,
+                    height: 44,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '流小萤建议',
+                      style: TextStyle(
+                        color: PrimeColor.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      '先说明，再切换',
+                      style: TextStyle(color: PrimeColor.white38, fontSize: 10),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              offer.title,
+              style: const TextStyle(
+                color: PrimeColor.white,
+                fontSize: 21,
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              offer.reason,
+              style: const TextStyle(
+                color: PrimeColor.white54,
+                fontSize: 12,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              height: 150,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: PrimeColor.white12),
+                color: PrimeColor.white06,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: _preview(filter),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    style: TextButton.styleFrom(
+                      foregroundColor: PrimeColor.white54,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('保持原样'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: PrimeColor.white,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text(
+                      '确认切换',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _preview(FilterPreset? filter) {
+    if (offer.kind == _AiOfferKind.filter && filter != null) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ColorFiltered(
+            colorFilter: filter.colorFilter,
+            child: Image.asset('assets/demo/scene.jpg', fit: BoxFit.cover),
+          ),
+          Positioned(
+            left: 12,
+            bottom: 12,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xAA000000),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                filter.name,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    if (offer.kind == _AiOfferKind.ratio) {
+      final ratio = CaptureRatio.values
+          .where((item) => item.label == offer.ratioLabel)
+          .firstOrNull;
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: AspectRatio(
+            aspectRatio: ratio == null ? 0.75 : 1 / ratio.heightOverWidth,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: PrimeColor.white06,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: PrimeColor.white38),
+              ),
+              child: Center(
+                child: Text(
+                  offer.ratioLabel,
+                  style: const TextStyle(
+                    color: PrimeColor.white70,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            '0.5×',
+            style: TextStyle(
+              color: PrimeColor.white,
+              fontSize: 34,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'ULTRA WIDE',
+            style: TextStyle(
+              color: PrimeColor.white38,
+              fontSize: 10,
+              letterSpacing: 1.6,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
