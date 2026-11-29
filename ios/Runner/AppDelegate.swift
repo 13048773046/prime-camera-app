@@ -33,6 +33,9 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   private let visionQueue = DispatchQueue(label: "com.prime.camera.vision")
   private let videoOutput = AVCaptureVideoDataOutput()
   private let photoOutput = AVCapturePhotoOutput()
+  /// 手动实况：系统 Live Photo 只在 .photo 预设下可用，而预览走 1080p，
+  /// 所以实况改成“快门起录 1.5s 的片段 + 静帧”自己配对写相册。
+  private let movieOutput = AVCaptureMovieFileOutput()
   private var photoPicker: PrimePhotoPicker?
   /// 多次快门复用同一个 CIContext，避免每张都重新编译 Metal kernel 和缓存。
   private let ciContext = CIContext(options: nil)
@@ -534,6 +537,10 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     // 数百 MB 峰值内存，容易被 iOS jetsam 直接杀进程。12MP 足够交付。
     photoOutput.isHighResolutionCaptureEnabled = false
     photoOutput.isLivePhotoCaptureEnabled = photoOutput.isLivePhotoCaptureSupported
+    if session.canAddOutput(movieOutput) {
+      movieOutput.movieFragmentInterval = .invalid
+      session.addOutput(movieOutput)
+    }
     updatePhotoOutputCapabilities(for: device, position: position)
 
     isConfigured = true
@@ -560,6 +567,9 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     }
     if let connection = photoOutput.connection(with: .video) {
       // 前置成片跟预览一致做镜像，避免拍完左右反过来。
+      configure(connection: connection, mirrored: currentPosition == .front)
+    }
+    if let connection = movieOutput.connection(with: .video) {
       configure(connection: connection, mirrored: currentPosition == .front)
     }
   }
@@ -1349,6 +1359,7 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       settings.isHighResolutionPhotoEnabled = false
 
       let id = settings.uniqueID
+      var clip: LiveClip? = nil
       let finish: (Data?, URL?, Error?) -> Void = { [weak self] data, movie, error in
         guard let self = self else { return }
         self.sessionQueue.async { [weak self] in
@@ -1390,8 +1401,7 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
           .appendingPathComponent("PRIME", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("prime-\(UUID().uuidString).jpg")
-        do {
-          try finalData.write(to: url, options: .atomic)
+        let persist: (URL?) -> Void = { movie in
           if let movie = movie {
             // 留一份动态片段在 App 沙盒里，供成片页/相册回放；
             // 系统相册那份仍然按 Live Photo（照片 + 配对视频）写入。
@@ -1414,6 +1424,16 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
             }
           }
           DispatchQueue.main.async { result(url.path) }
+        }
+        do {
+          try finalData.write(to: url, options: .atomic)
+          if let clip = clip {
+            clip.markPhotoReady { movie in
+              persist(movie)
+            }
+          } else {
+            persist(movie)
+          }
         } catch {
           DispatchQueue.main.async {
             result(FlutterError(code: "capture", message: error.localizedDescription, details: nil))
@@ -1427,6 +1447,13 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         delegate = PrimePhotoDelegate { photo, error in
           finish(photo?.fileDataRepresentation(), nil, error)
         }
+      }
+      // 系统 Live Photo 只在 .photo 预设下可用；预览是 1080p，
+      // 所以这里用 MovieFileOutput 从快门起录 1.5s，再和静帧配对。
+      if livePhoto,
+         !self.photoOutput.isLivePhotoCaptureSupported,
+         !self.movieOutput.isRecording {
+        clip = self.startLiveClip()
       }
       // 必须自己持有 delegate：只依赖 output 的临时持有在部分系统版本上
       // 会在回调前释放，表现为按下快门即闪退/无响应。
@@ -1878,6 +1905,27 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     }
   }
 
+  /// 按下快门后录 1.5s，和静帧一起配对成实况。
+  private func startLiveClip() -> LiveClip {
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent("prime-live-\(UUID().uuidString).mov")
+    let clip = LiveClip(id: UUID().uuidString, url: url)
+    movieOutput.startRecording(to: url, recordingDelegate: clip)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+      guard let self = self, self.movieOutput.isRecording else { return }
+      self.movieOutput.stopRecording()
+    }
+    // 兜底：片段 3s 还没落盘就不再让快门等下去。
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self, weak clip] in
+      guard let clip = clip, !clip.isMovieDone else { return }
+      if let self = self, self.movieOutput.isRecording {
+        self.movieOutput.stopRecording()
+      }
+      clip.forceFinish()
+    }
+    return clip
+  }
+
   /// 实况回放：用系统 AVPlayer 全屏播配对视频，不引第三方播放器依赖。
   private func playMovie(path: String, result: @escaping FlutterResult) {
     guard FileManager.default.fileExists(atPath: path),
@@ -2031,6 +2079,76 @@ final class PrimePhotoPicker: NSObject, PHPickerViewControllerDelegate {
   }
 }
 
+
+
+/// 手动实况：静帧和 1.5s 片段谁先好都要等对方，齐了再回调。
+/// 两个回调来自不同队列，状态统一加锁，回调固定回主线程。
+final class LiveClip: NSObject, AVCaptureFileOutputRecordingDelegate {
+  init(id: String, url: URL) {
+    self.id = id
+    self.url = url
+  }
+
+  let id: String
+  private let url: URL
+  private let lock = NSLock()
+  private var photoReady = false
+  private var completion: ((URL?) -> Void)?
+  private var movieURL: URL?
+  private var movieDone = false
+
+  var isMovieDone: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return movieDone
+  }
+
+  func markPhotoReady(completion: @escaping (URL?) -> Void) {
+    lock.lock()
+    photoReady = true
+    self.completion = completion
+    lock.unlock()
+    emitIfReady()
+  }
+
+  func forceFinish() {
+    lock.lock()
+    if movieDone {
+      lock.unlock()
+      return
+    }
+    movieDone = true
+    lock.unlock()
+    emitIfReady()
+  }
+
+  func fileOutput(
+    _ output: AVCaptureFileOutput,
+    didFinishRecordingTo outputFileURL: URL,
+    from connections: [AVCaptureConnection],
+    error: Error?
+  ) {
+    lock.lock()
+    movieURL = error == nil ? outputFileURL : nil
+    movieDone = true
+    lock.unlock()
+    emitIfReady()
+  }
+
+  private func emitIfReady() {
+    lock.lock()
+    guard movieDone, photoReady, let completion = completion else {
+      lock.unlock()
+      return
+    }
+    self.completion = nil
+    let movie = movieURL
+    lock.unlock()
+    DispatchQueue.main.async {
+      completion(movie)
+    }
+  }
+}
 
 final class PrimeLivePhotoDelegate: NSObject, AVCapturePhotoCaptureDelegate {
   private let handler: (Data?, URL?, Error?) -> Void
