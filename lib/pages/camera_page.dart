@@ -18,6 +18,7 @@ import '../widgets/palette_sheet.dart';
 import '../widgets/subject_box_editor.dart';
 import '../widgets/zoom_dial.dart';
 import '../widgets/guide_ring.dart';
+import '../widgets/level_gauge.dart';
 import '../widgets/doka_ai_overlay.dart';
 import 'gallery_page.dart';
 import 'mine_page.dart';
@@ -152,6 +153,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   double _zoom = 1.0;
   double _zoomAtScaleStart = 1.0;
   bool _zoomDialOpen = false;
+  bool _zoomDialFading = false;
   Timer? _zoomDialTimer;
   Timer? _zoomSendTimer;
   double? _pendingZoom;
@@ -1263,7 +1265,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         await Future.delayed(const Duration(milliseconds: stepMs));
         if (!mounted || runId != _autoZoomRunId) return;
         final t = i / steps;
-        final eased = Curves.easeOutCubic.transform(t);
+        final eased = Curves.easeInOut.transform(t);
         final value = start + (clamped - start) * eased;
         final actual = await _camera.setZoom(value);
         if (!mounted || runId != _autoZoomRunId) return;
@@ -1511,10 +1513,23 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   void _openZoomDial() {
-    setState(() => _zoomDialOpen = true);
+    setState(() {
+      _zoomDialOpen = true;
+      _zoomDialFading = false;
+    });
     _zoomDialTimer?.cancel();
-    _zoomDialTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _zoomDialOpen = false);
+    _zoomDialTimer = Timer(const Duration(seconds: 3), _closeZoomDial);
+  }
+
+  /// Doka `hideZoomDial`：先 200ms 淡出，动画结束后才把倍率胶囊放回来，
+  /// 避免胶囊和拨盘在同一个位置叠一帧。
+  void _closeZoomDial() {
+    if (!_zoomDialOpen) return;
+    _zoomDialTimer?.cancel();
+    setState(() => _zoomDialOpen = false);
+    setState(() => _zoomDialFading = true);
+    Timer(const Duration(milliseconds: 200), () {
+      if (mounted) setState(() => _zoomDialFading = false);
     });
   }
 
@@ -1674,6 +1689,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      // Doka 滤镜面板：展开 460ms，收起 220ms。
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 460),
+        reverseDuration: Duration(milliseconds: 220),
+      ),
       builder: (sheetContext) => _FilterSheet(
         selected: _filterId,
         recommended: _recommendedFilterId,
@@ -1708,6 +1728,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 320),
+        reverseDuration: Duration(milliseconds: 220),
+      ),
       builder: (detailContext) => FilterDetailSheet(
         filter: filter,
         onApply: () {
@@ -1846,7 +1870,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
             children: [
               Expanded(
                 child: Center(
-                  child: SizedBox(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOutCubic,
                     width: previewWidth,
                     height: previewHeight,
                     child: Stack(
@@ -1973,6 +1999,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                                     ),
                                   ),
                                 if (!_zoomDialOpen &&
+                                    !_zoomDialFading &&
                                     (_analyzing || _guide != null))
                                   Positioned(
                                     left: 14,
@@ -1980,6 +2007,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                                     child: _buildSingleZoomPill(),
                                   ),
                                 if (!_zoomDialOpen &&
+                                    !_zoomDialFading &&
                                     !_analyzing &&
                                     _guide == null)
                                   Positioned(
@@ -1988,26 +2016,40 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                                     bottom: 12,
                                     child: _buildFocalPill(),
                                   ),
-                                if (_zoomDialOpen)
-                                  Positioned(
-                                    left: 0,
-                                    right: 0,
-                                    bottom: 0,
-                                    child: ZoomDial(
-                                      value: _zoom,
-                                      onChanged: (value) {
-                                        _openZoomDial();
-                                        _onZoomGesture(value);
-                                      },
-                                      onPreset: (value) {
-                                        _zoomDialTimer?.cancel();
-                                        _selectZoom(_nearestZoomIndex(value));
-                                        setState(() => _zoomDialOpen = false);
-                                      },
-                                      onClose: () =>
-                                          setState(() => _zoomDialOpen = false),
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  child: IgnorePointer(
+                                    ignoring: !_zoomDialOpen,
+                                    child: AnimatedOpacity(
+                                      opacity: _zoomDialOpen ? 1 : 0,
+                                      duration: const Duration(milliseconds: 200),
+                                      curve: Curves.easeOut,
+                                      child: ZoomDial(
+                                        value: _zoom,
+                                        min: _ultraWideAvailable ? 0.5 : 1.0,
+                                        max: 10,
+                                        presets: [
+                                          if (_ultraWideAvailable) 0.5,
+                                          1,
+                                          2,
+                                          10,
+                                        ],
+                                        onChanged: (value) {
+                                          _openZoomDial();
+                                          _onZoomGesture(value);
+                                        },
+                                        onPreset: (value) {
+                                          _zoomDialTimer?.cancel();
+                                          _selectZoom(_nearestZoomIndex(value));
+                                          _closeZoomDial();
+                                        },
+                                        onClose: _closeZoomDial,
+                                      ),
                                     ),
                                   ),
+                                ),
                                 if (_guide != null && !_analyzing)
                                   Positioned(
                                     right: 10,
@@ -2269,6 +2311,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                                   ? '拍照主体'
                                   : '拍照主体 · $_subjectLabel')),
                 ),
+              if (CameraPrefs.instance.level)
+                Positioned.fill(child: DokaLevelGauge(roll: _lastRoll)),
               if (_lockedSubjectBox != null && _subjectHintVisible)
                 Positioned.fill(
                   child: SubjectBoxEditor(
@@ -2402,16 +2446,14 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   /// Doka `tvSingleZoomRatio`：36dp 白色 iOS 小圆，黑色 12sp 粗体，
   /// 只在 AI 构图态出现，替代底部的多档倍率胶囊。
   Widget _buildSingleZoomPill() {
-    final label = _zoom < 10
-        ? '${_zoom.toStringAsFixed(1)}x'
-        : '${_zoom.toStringAsFixed(0)}x';
+    final label = _currentZoomLabel(_zoom);
     return Container(
       width: 36,
       height: 36,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
+      decoration: BoxDecoration(
+        color: const Color(0xD9FFFFFF),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Text(
         label,
@@ -2426,51 +2468,55 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   Widget _buildFocalPill() {
+    // Doka RadioGroup：40dp 高、#4D000000、20dp 圆角、2dp 内边距；
+    // 选中态是 20% 白椭圆 + 白色粗体，未选中是 #FFEEEEEE。
+    // 选中格显示当前真实倍率（例如拖到 1.4× 就显示 1.4x），不是死板的预设值。
     return GestureDetector(
       onLongPress: _openZoomDial,
       behavior: HitTestBehavior.opaque,
       child: Center(
         child: Container(
           height: 40,
-          padding: const EdgeInsets.all(4),
+          padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
-            color: const Color(0xB3000000),
+            color: const Color(0x4D000000),
             borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (int i = 0; i < _zoomLabels.length; i++)
+              for (var i = 0; i < _zoomValues.length; i++)
                 GestureDetector(
                   key: ValueKey('zoom-$i'),
-                  // 0.5× 始终可点：没有超广角时给明确说明，而不是一个没反应的灰按钮。
+                  // 0.5× 始终可点：没有超广角时给明确说明，而不是灰按钮没反应。
                   onTap: () => _selectZoom(i),
                   behavior: HitTestBehavior.opaque,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    curve: Curves.easeOut,
-                    width: i == _zoomIndex ? 40 : 31,
-                    height: 30,
-                    margin: const EdgeInsets.symmetric(horizontal: 1),
+                  child: Container(
+                    height: 36,
+                    constraints: const BoxConstraints(minWidth: 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: i == _zoomIndex
-                          ? PrimeColor.white
+                          ? const Color(0x33FFFFFF)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(18),
                     ),
                     child: Text(
-                      _zoomLabels[i],
+                      i == _zoomIndex
+                          ? _currentZoomLabel(_zoom)
+                          : _zoomLabels[i],
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 13,
                         height: 1,
-                        letterSpacing: 0.2,
                         color: i == _zoomIndex
-                            ? PrimeColor.black
+                            ? PrimeColor.white
                             : (i == 0 && !_ultraWideAvailable
                                   ? PrimeColor.white24
-                                  : PrimeColor.white54),
-                        fontWeight: FontWeight.w600,
+                                  : const Color(0xFFEEEEEE)),
+                        fontWeight: i == _zoomIndex
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -2483,22 +2529,86 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     );
   }
 
+  /// Doka `ZoomLabelFormatter` + `formatZoomRatioLabel`：整数不带小数，
+  /// 其余保留一位；2.5 以上优先吸附到 0.5/整数。
+  String _currentZoomLabel(double v) {
+    final display = v < 0.95
+        ? (v * 10).floor() / 10
+        : (v >= 2.5 ? _snapZoomDisplay(v) : ((v * 10) + 0.001).floor() / 10);
+    final rounded = display.roundToDouble();
+    if ((display - rounded).abs() < 0.05) return '${rounded.toInt()}x';
+    return '${display.toStringAsFixed(1)}x';
+  }
+
+  double _snapZoomDisplay(double v) {
+    final half = (v * 2).round() / 2;
+    if (half != 0 && (half - v).abs() / half <= 0.025) return half;
+    final whole = v.roundToDouble();
+    if (whole != 0 && (whole - v).abs() / whole <= 0.05) return whole;
+    return ((v * 10) + 0.001).floor() / 10;
+  }
+
   Widget _buildAiFilterEntry() {
-    return GestureDetector(
-      onTap: _openFilterSheet,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: const Color(0x66000000),
-          border: Border.all(color: const Color(0x33FFFFFF), width: 1),
+    final hasRecommendation =
+        _recommendedFilterId != 'none' && _recommendedFilterId.isNotEmpty;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        GestureDetector(
+          onTap: _openFilterSheet,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: const Color(0x66000000),
+              border: Border.all(color: const Color(0x33FFFFFF), width: 1),
+            ),
+            alignment: Alignment.center,
+            child: _dokaAssetIcon(
+              'ic_ai_filter_recom',
+              size: 24,
+              tintWhite: false,
+            ),
+          ),
         ),
-        alignment: Alignment.center,
-        child: _dokaAssetIcon('ic_ai_filter_recom', size: 24, tintWhite: false),
-      ),
+        // Doka `ivAiFilterEntryCloseBadge`：13dp 深色小圆，点掉 AI 推荐。
+        if (hasRecommendation)
+          Positioned(
+            right: -2,
+            top: -2,
+            child: GestureDetector(
+              onTap: _dismissAiRecommendation,
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                width: 13,
+                height: 13,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF12161C),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 9,
+                  color: Colors.white70,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
+  }
+
+  void _dismissAiRecommendation() {
+    setState(() {
+      _recommendedFilterId = 'none';
+      _recommendedFilterName = '';
+      _showAiFilterTip = false;
+    });
+    _aiFilterTipTimer?.cancel();
+    _showPrompt('已收起 AI 滤镜推荐', '仍可在滤镜面板里手动挑', 1600);
   }
 
   // --------------------------------------------------------------- controls
@@ -2548,7 +2658,36 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       child: SizedBox(
         width: 48,
         height: 48,
-        child: Center(child: _dokaAssetIcon('ic_multi_compose', size: 24)),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            _dokaAssetIcon('ic_multi_compose', size: 24),
+            // Doka `tvMultiComposeBetaBadge`：12dp 高、7sp、#E65E626A、6dp 圆角。
+            Positioned(
+              right: 2,
+              top: 6,
+              child: Container(
+                height: 12,
+                constraints: const BoxConstraints(minWidth: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xE65E626A),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'Beta',
+                  style: TextStyle(
+                    fontSize: 7,
+                    height: 1,
+                    color: Color(0xD1FFFFFF),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2605,6 +2744,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      // Doka 调色盘：打开 280ms、关闭 180ms。
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 280),
+        reverseDuration: Duration(milliseconds: 180),
+      ),
       builder: (_) => PaletteSheet(onChanged: () => setState(() {})),
     );
   }
