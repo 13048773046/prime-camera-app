@@ -1705,7 +1705,15 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     );
   }
 
-  void _openFilterSheet() {
+  Future<void> _openFilterSheet() async {
+    // 打开面板前抓一张当前帧，保证缩略图/大预览就是此刻的画面，
+    // 而不是上一次 AI 扫描留下的旧帧。
+    final jpeg = await _camera.capturePreviewJpeg();
+    final saved = jpeg == null ? null : await writePreviewFrame(jpeg);
+    if (saved != null && mounted) {
+      setState(() => _previewFrame = saved);
+    }
+    if (!mounted) return;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -3080,9 +3088,27 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         scale: _capturing ? 0.93 : 1.0,
         duration: const Duration(milliseconds: 120),
         child: SizedBox(
-          width: 70,
-          height: 70,
-          child: Center(child: _dokaAssetIcon('ic_capture', size: 64)),
+          width: 78,
+          height: 78,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (_capturing)
+                const SizedBox(
+                  width: 74,
+                  height: 74,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(Color(0x99FFFFFF)),
+                  ),
+                ),
+              SizedBox(
+                width: 70,
+                height: 70,
+                child: Center(child: _dokaAssetIcon('ic_capture', size: 64)),
+              ),
+            ],
+          ),
         ),
       ),
     );
