@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../data/filters.dart';
+import '../services/photo_source_stub.dart'
+    if (dart.library.io) '../services/photo_source_io.dart';
 import '../services/camera_prefs.dart';
 import '../theme.dart';
 
@@ -58,9 +60,9 @@ class FilterDetailSheet extends StatelessWidget {
                       height: 38,
                       child: ColorFiltered(
                         colorFilter: filter.colorFilter,
-                        child: Image.asset(
-                          'assets/demo/scene.jpg',
-                          fit: BoxFit.cover,
+                        child: buildFilterPreview(
+                          previewPath,
+                          cacheWidth: 120,
                         ),
                       ),
                     ),
@@ -278,11 +280,11 @@ class FilterDetailSheet extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset('assets/demo/scene.jpg', fit: BoxFit.cover),
+            buildFilterPreview(previewPath, cacheWidth: 720),
             if (filtered)
               ColorFiltered(
                 colorFilter: filter.colorFilter,
-                child: Image.asset('assets/demo/scene.jpg', fit: BoxFit.cover),
+                child: buildFilterPreview(previewPath, cacheWidth: 720),
               ),
             Positioned(
               left: 7,

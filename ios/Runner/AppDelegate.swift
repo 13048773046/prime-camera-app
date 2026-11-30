@@ -35,8 +35,20 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   private let photoOutput = AVCapturePhotoOutput()
   /// 手动实况：系统 Live Photo 只在 .photo 预设下可用，而预览走 1080p，
   /// 所以实况改成“快门起录 1.5s 的片段 + 静帧”自己配对写相册。
-  private let movieOutput = AVCaptureMovieFileOutput()
-  private var movieOutputReady = false
+  private var _liveRecorder: LiveRecorder?
+  private let recorderLock = NSLock()
+  private var liveRecorder: LiveRecorder? {
+    get {
+      recorderLock.lock()
+      defer { recorderLock.unlock() }
+      return _liveRecorder
+    }
+    set {
+      recorderLock.lock()
+      _liveRecorder = newValue
+      recorderLock.unlock()
+    }
+  }
   private var photoPicker: PrimePhotoPicker?
   /// 多次快门复用同一个 CIContext，避免每张都重新编译 Metal kernel 和缓存。
   private let ciContext = CIContext(options: nil)
@@ -538,11 +550,6 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     // 数百 MB 峰值内存，容易被 iOS jetsam 直接杀进程。12MP 足够交付。
     photoOutput.isHighResolutionCaptureEnabled = false
     photoOutput.isLivePhotoCaptureEnabled = photoOutput.isLivePhotoCaptureSupported
-    if session.canAddOutput(movieOutput) {
-      movieOutput.movieFragmentInterval = .invalid
-      session.addOutput(movieOutput)
-      movieOutputReady = true
-    }
     updatePhotoOutputCapabilities(for: device, position: position)
 
     isConfigured = true
@@ -569,9 +576,6 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     }
     if let connection = photoOutput.connection(with: .video) {
       // 前置成片跟预览一致做镜像，避免拍完左右反过来。
-      configure(connection: connection, mirrored: currentPosition == .front)
-    }
-    if let connection = movieOutput.connection(with: .video) {
       configure(connection: connection, mirrored: currentPosition == .front)
     }
   }
@@ -639,6 +643,9 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     latestBuffer = imageBuffer
     bufferLock.unlock()
     registry.textureFrameAvailable(textureId)
+    if let recorder = liveRecorder {
+      recorder.append(imageBuffer, at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+    }
 
     // 只抽一部分帧做识别，保证预览优先流畅。
     let now = CACurrentMediaTime()
@@ -1361,7 +1368,7 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       settings.isHighResolutionPhotoEnabled = false
 
       let id = settings.uniqueID
-      var clip: LiveClip? = nil
+      var recorder: LiveRecorder? = nil
       let finish: (Data?, URL?, Error?) -> Void = { [weak self] data, movie, error in
         guard let self = self else { return }
         self.sessionQueue.async { [weak self] in
@@ -1429,8 +1436,11 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         }
         do {
           try finalData.write(to: url, options: .atomic)
-          if let clip = clip {
-            clip.markPhotoReady { movie in
+          if let recorder = recorder {
+            recorder.finish { movie in
+              if self.liveRecorder === recorder {
+                self.liveRecorder = nil
+              }
               persist(movie)
             }
           } else {
@@ -1453,15 +1463,28 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       // 系统 Live Photo 只在 .photo 预设下可用；预览是 1080p，
       // 所以这里用 MovieFileOutput 从快门起录 1.5s，再和静帧配对。
       if livePhoto,
-         self.movieOutputReady,
-         !self.photoOutput.isLivePhotoCaptureSupported,
-         !self.movieOutput.isRecording {
-        clip = self.startLiveClip()
+         !self.photoOutput.isLivePhotoCaptureSupported {
+        recorder = self.beginLiveRecorder()
       }
       // 必须自己持有 delegate：只依赖 output 的临时持有在部分系统版本上
       // 会在回调前释放，表现为按下快门即闪退/无响应。
       self.photoDelegates[id] = delegate
       self.photoOutput.capturePhoto(with: settings, delegate: delegate)
+      // 快门看门狗：任何输出异常都不能让 Flutter 端一直等下去。
+      DispatchQueue.global().asyncAfter(deadline: .now() + 4.0) { [weak self] in
+        guard let self = self else { return }
+        self.sessionQueue.async {
+          guard self.photoDelegates[id] != nil else { return }
+          self.photoDelegates[id] = nil
+          DispatchQueue.main.async {
+            result(FlutterError(
+              code: "capture",
+              message: "相机没有响应，请再按一次快门",
+              details: nil
+            ))
+          }
+        }
+      }
     }
   }
 
@@ -1908,25 +1931,21 @@ final class PrimeCameraHost: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     }
   }
 
-  /// 按下快门后录 1.5s，和静帧一起配对成实况。
-  private func startLiveClip() -> LiveClip {
+  /// 用现有预览帧编码 1.5s 片段，不再往 session 里加第三个输出，
+  /// 避免拍照时抢连接导致快门卡住。
+  private func beginLiveRecorder() -> LiveRecorder {
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("prime-live-\(UUID().uuidString).mov")
-    let clip = LiveClip(id: UUID().uuidString, url: url)
-    movieOutput.startRecording(to: url, recordingDelegate: clip)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-      guard let self = self, self.movieOutput.isRecording else { return }
-      self.movieOutput.stopRecording()
-    }
-    // 兜底：片段 3s 还没落盘就不再让快门等下去。
-    DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self, weak clip] in
-      guard let clip = clip, !clip.isMovieDone else { return }
-      if let self = self, self.movieOutput.isRecording {
-        self.movieOutput.stopRecording()
+    let recorder = LiveRecorder(url: url)
+    liveRecorder = recorder
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self, weak recorder] in
+      guard let self = self, let recorder = recorder else { return }
+      recorder.expire()
+      if self.liveRecorder === recorder {
+        self.liveRecorder = nil
       }
-      clip.forceFinish()
     }
-    return clip
+    return recorder
   }
 
   /// 实况回放：用系统 AVPlayer 全屏播配对视频，不引第三方播放器依赖。
@@ -2084,71 +2103,147 @@ final class PrimePhotoPicker: NSObject, PHPickerViewControllerDelegate {
 
 
 
-/// 手动实况：静帧和 1.5s 片段谁先好都要等对方，齐了再回调。
-/// 两个回调来自不同队列，状态统一加锁，回调固定回主线程。
-final class LiveClip: NSObject, AVCaptureFileOutputRecordingDelegate {
-  init(id: String, url: URL) {
-    self.id = id
+/// 从预览帧里编 1.5s H.264 片段：不新增采集输出，快门路径不受影响。
+final class LiveRecorder {
+  init(url: URL) {
     self.url = url
   }
 
-  let id: String
   private let url: URL
-  private let lock = NSLock()
-  private var photoReady = false
+  private let lock = NSRecursiveLock()
+  private var writer: AVAssetWriter?
+  private var input: AVAssetWriterInput?
+  private var adaptor: AVAssetWriterInputPixelBufferAdaptor?
+  private var startTime: CMTime?
+  private var closing = false
+  private var finished = false
   private var completion: ((URL?) -> Void)?
-  private var movieURL: URL?
-  private var movieDone = false
+  private var resultURL: URL?
 
-  var isMovieDone: Bool {
+  private let limit = CMTime(seconds: 1.5, preferredTimescale: 600)
+
+  /// 由预览帧回调串行调用（videoQueue）。
+  func append(_ buffer: CVPixelBuffer, at time: CMTime) {
     lock.lock()
     defer { lock.unlock() }
-    return movieDone
+    if finished || closing { return }
+    if writer == nil {
+      setUp(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+    }
+    guard let writer = writer, let input = input, let adaptor = adaptor else { return }
+    if startTime == nil {
+      guard writer.startWriting() else {
+        completeLocked(nil)
+        return
+      }
+      writer.startSession(atSourceTime: time)
+      startTime = time
+    }
+    guard writer.status == .writing, input.isReadyForMoreMediaData else { return }
+    adaptor.append(buffer, withPresentationTime: time)
+    if let startTime = startTime, CMTimeSubtract(time, startTime) >= limit {
+      closeLocked()
+    }
   }
 
-  func markPhotoReady(completion: @escaping (URL?) -> Void) {
+  /// 静帧好了之后等片段落盘；超时或失败就给 nil，绝不阻塞快门。
+  func finish(_ completion: @escaping (URL?) -> Void) {
     lock.lock()
-    photoReady = true
+    if finished {
+      let url = resultURL
+      lock.unlock()
+      completion(url)
+      return
+    }
     self.completion = completion
-    lock.unlock()
-    emitIfReady()
-  }
-
-  func forceFinish() {
-    lock.lock()
-    if movieDone {
+    if writer == nil {
+      completeLocked(nil)
       lock.unlock()
       return
     }
-    movieDone = true
+    closeLocked()
     lock.unlock()
-    emitIfReady()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+      self?.expire()
+    }
   }
 
-  func fileOutput(
-    _ output: AVCaptureFileOutput,
-    didFinishRecordingTo outputFileURL: URL,
-    from connections: [AVCaptureConnection],
-    error: Error?
-  ) {
+  func expire() {
     lock.lock()
-    movieURL = error == nil ? outputFileURL : nil
-    movieDone = true
-    lock.unlock()
-    emitIfReady()
+    defer { lock.unlock() }
+    if !finished {
+      completeLocked(nil)
+    }
   }
 
-  private func emitIfReady() {
-    lock.lock()
-    guard movieDone, photoReady, let completion = completion else {
-      lock.unlock()
+  private func setUp(width: Int, height: Int) {
+    let w = width % 2 == 0 ? width : width - 1
+    let h = height % 2 == 0 ? height : height - 1
+    guard w > 0, h > 0,
+          let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else {
+      completeLocked(nil)
       return
     }
-    self.completion = nil
-    let movie = movieURL
-    lock.unlock()
+    let settings: [String: Any] = [
+      AVVideoCodecKey: AVVideoCodecType.h264,
+      AVVideoWidthKey: w,
+      AVVideoHeightKey: h,
+      AVVideoCompressionPropertiesKey: [
+        AVVideoAverageBitRateKey: 6_000_000,
+        AVVideoMaxKeyFrameIntervalKey: 30
+      ]
+    ]
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+    input.expectsMediaDataInRealTime = true
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+      assetWriterInput: input,
+      sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
+        kCVPixelBufferWidthKey as String: w,
+        kCVPixelBufferHeightKey as String: h
+      ]
+    )
+    guard writer.canAdd(input) else {
+      completeLocked(nil)
+      return
+    }
+    writer.add(input)
+    self.writer = writer
+    self.input = input
+    self.adaptor = adaptor
+  }
+
+  /// 调用前须持有 lock。
+  private func closeLocked() {
+    guard !closing, !finished, let writer = writer else { return }
+    closing = true
+    guard writer.status == .writing else {
+      completeLocked(nil)
+      return
+    }
+    input?.markAsFinished()
+    writer.finishWriting { [weak self] in
+      guard let self = self else { return }
+      self.lock.lock()
+      if writer.status == .completed {
+        self.completeLocked(self.url)
+      } else {
+        self.completeLocked(nil)
+      }
+      self.lock.unlock()
+    }
+  }
+
+  /// 调用前须持有 lock。
+  private func completeLocked(_ movie: URL?) {
+    guard !finished else { return }
+    finished = true
+    resultURL = movie
+    let done = completion
+    completion = nil
+    guard let done = done else { return }
     DispatchQueue.main.async {
-      completion(movie)
+      done(movie)
     }
   }
 }

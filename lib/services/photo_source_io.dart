@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../theme.dart';
 
@@ -59,5 +60,45 @@ bool hasLiveMovie(String photoPath) {
     return File(liveMovieFor(photoPath)).existsSync();
   } catch (_) {
     return false;
+  }
+}
+
+/// 滤镜预览：优先用最近一次送给 AI 的原帧，没有才退回示例图。
+Widget buildFilterPreview(
+  String? path, {
+  BoxFit fit = BoxFit.cover,
+  int cacheWidth = 240,
+}) {
+  if (path == null || path.isEmpty) {
+    return Image.asset('assets/demo/scene.jpg', fit: fit, cacheWidth: cacheWidth);
+  }
+  return Image.file(
+    File(path),
+    fit: fit,
+    cacheWidth: cacheWidth,
+    gaplessPlayback: true,
+    errorBuilder: (context, error, stack) =>
+        Image.asset('assets/demo/scene.jpg', fit: fit, cacheWidth: cacheWidth),
+  );
+}
+
+/// 把刚抓的扫描帧落到临时目录，供滤镜缩略图复用；保留最近一张。
+Future<String?> writePreviewFrame(Uint8List bytes) async {
+  try {
+    final dir = Directory('${Directory.systemTemp.path}/prime_preview');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final path =
+        '${dir.path}/frame-${DateTime.now().millisecondsSinceEpoch}.jpg';
+    await File(path).writeAsBytes(bytes, flush: true);
+    for (final entity in dir.listSync()) {
+      if (entity.path != path && entity is File) {
+        try {
+          entity.deleteSync();
+        } catch (_) {}
+      }
+    }
+    return path;
+  } catch (_) {
+    return null;
   }
 }

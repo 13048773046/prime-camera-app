@@ -228,6 +228,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   int _quickCenter = 0;
   String _quickForId = 'none';
   List<ScanFilterOption> _filterCandidates = const <ScanFilterOption>[];
+  String? _previewFrame;
+  int _previewSavedAt = 0;
   final List<String> _recentPhotos = [];
   int _lastGuidanceTs = 0;
   int _lastFrameTs = 0;
@@ -617,6 +619,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     try {
       final jpeg = await _camera.capturePreviewJpeg();
       if (!mounted || jpeg == null) return;
+      // 滤镜缩略图/面板直接用这张“送给 AI 的原帧”，不再用示例图。
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      if (stamp - _previewSavedAt > 4000) {
+        _previewSavedAt = stamp;
+        final saved = await writePreviewFrame(jpeg);
+        if (mounted && saved != null) setState(() => _previewFrame = saved);
+      }
       final wantsVision = !_visionScanDone;
       if (wantsVision) _visionAttempts++;
       final plan = await _scanApi.scan(
@@ -1711,6 +1720,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         recommended: _recommendedFilterId,
         recommendedName: _recommendedFilterName,
         displayStyle: CameraPrefs.instance.aiFilterDisplayStyle,
+        previewPath: _previewFrame,
         onSelect: (id, label) {
           Navigator.of(sheetContext).pop();
           _applyFilterPreset(filterById(id));
@@ -1746,6 +1756,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       ),
       builder: (detailContext) => FilterDetailSheet(
         filter: filter,
+        previewPath: _previewFrame,
         onApply: () {
           Navigator.of(detailContext).pop();
           _applyFilterPreset(filter);
@@ -2926,6 +2937,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                       _applyFilterPreset(quick[index]);
                     },
                     onMore: _openFilterSheet,
+                    previewBuilder: (filter) => ColorFiltered(
+                      colorFilter: filter.colorFilter,
+                      child: buildFilterPreview(_previewFrame, cacheWidth: 160),
+                    ),
                   ),
                 ),
                 Positioned(
@@ -3016,7 +3031,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
           children: [
             ColorFiltered(
               colorFilter: _activeFilter.colorFilter,
-              child: Image.asset('assets/demo/scene.jpg', fit: BoxFit.cover),
+              child: buildFilterPreview(_previewFrame, cacheWidth: 160),
             ),
             Positioned(
               left: 0,
@@ -3187,6 +3202,7 @@ class _FilterSheet extends StatefulWidget {
     this.recommended = 'none',
     this.recommendedName = '',
     this.displayStyle = 'panel',
+    this.previewPath,
   });
 
   final String selected;
@@ -3195,6 +3211,7 @@ class _FilterSheet extends StatefulWidget {
   final String recommended;
   final String recommendedName;
   final String displayStyle;
+  final String? previewPath;
 
   @override
   State<_FilterSheet> createState() => _FilterSheetState();
@@ -3252,6 +3269,70 @@ class _FilterSheetState extends State<_FilterSheet> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            // 大预览：直接套当前选中滤镜，和卡片用同一张“送给 AI 的原帧”。
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(
+                height: 148,
+                width: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColorFiltered(
+                      colorFilter: filterById(_selected).colorFilter,
+                      child: buildFilterPreview(
+                        widget.previewPath,
+                        cacheWidth: 720,
+                      ),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x00000000), Color(0x99000000)],
+                          stops: [0.55, 1],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 10,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(7, 3, 8, 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0x8C000000),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.visibility_outlined,
+                              size: 11,
+                              color: Colors.white70,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _selected == 'none'
+                                  ? '预览 · 原片'
+                                  : '预览 · ${filterById(_selected).name}',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                height: 1,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 10),
             if (widget.displayStyle == 'full' &&
@@ -3409,9 +3490,9 @@ class _FilterSheetState extends State<_FilterSheet> {
                                 ),
                                 child: ColorFiltered(
                                   colorFilter: filter.colorFilter,
-                                  child: Image.asset(
-                                    'assets/demo/scene.jpg',
-                                    fit: BoxFit.cover,
+                                  child: buildFilterPreview(
+                                    widget.previewPath,
+                                    cacheWidth: 200,
                                   ),
                                 ),
                               ),

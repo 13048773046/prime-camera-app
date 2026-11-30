@@ -1,4 +1,4 @@
-# Doka 1.3.20 动画 1:1 对照（PRIME v0.9.1）
+# Doka 1.3.20 动画 1:1 对照（PRIME v0.9.2）
 
 依据：`analysis/doka/jadx_full/sources/com/ydgn/doka/`
 （`ZoomDialView`、`CameraZoomController`、`TabBarView`、`CameraMaskView`、
@@ -35,7 +35,7 @@
 | 扫描/映射 Lottie | `lottie_scanning` / `lottie_mapping` | 同素材 |
 | AI 滤镜三卡 | 100×60 容器、50dp 卡；侧卡 ±20dp / ±30° / 0.92 / alpha .54；旧卡 270ms 减速滑出，新卡 70ms 后 380ms 减速入场；更多钮 32dp，100ms 后 250ms 淡入、收起 250ms 滑出 | `AiQuickSwitchCards` 按同参数实现，挂在功能行滤镜位 |
 | 三卡数据 | 服务端一次给主推 + 同风格两张 | `/v1/scan` 新增 `AiCameraFilters` 三条，客户端优先使用 |
-| 实况照片 | 拍照带 1.5s 前后动态，系统相册存 Live Photo | 原生优先系统 Live Photo；1080p 预览下不可用时，改为**从快门起录 1.5s** 再用照片+配对视频写相册；沙盒 `PRIME/LIVE` 留片段，成片页/相册显示“实况”并可全屏回放 |
+| 实况照片 | 拍照带 1.5s 前后动态，系统相册存 Live Photo | 原生优先系统 Live Photo；1080p 预览下不可用时，用**预览帧编码 1.5s**（不加第三个采集输出，快门不会卡）再按照片+配对视频写相册；沙盒 `PRIME/LIVE` 留片段，成片页/相册显示“实况”并可全屏回放 |
 
 ## 还没 1:1 的项（按优先级）
 
